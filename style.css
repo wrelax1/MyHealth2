@@ -355,3 +355,14 @@
 .cv-grid :is(input,select){font:inherit;font-weight:400;min-height:44px;background:white;border:1px solid #bfcec8;border-radius:10px;padding:9px;color:#173f37;width:100%;min-width:0}
 .cv-grid output{font-weight:700;color:#246153}
 @media(max-width:520px){nav .nav{min-width:0;font-size:clamp(9px,2.6vw,11px)}}
+
+.habits{margin:12px 0;padding:12px;background:#f1f7f4;border-radius:13px;border:1px solid #dbe8e1}
+.habits .habit-title{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:14px;font-weight:650}
+.habits small{font-size:12px;font-weight:450;color:#44645d}
+.habits output{color:#155a4b;font-weight:750}
+.habits .minutes3{display:grid;gap:7px;grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0}
+.habits .minutes3 label{display:flex;flex-direction:column;justify-content:end;gap:5px;font-size:12px;font-weight:600}
+.habits .minutes3 input{width:100%;min-width:0;padding:8px 4px;text-align:center;min-height:42px;border:1px solid #c3d9d0;border-radius:9px;background:white;color:#193f35;font-size:16px}
+#stressToday{width:100%;margin:10px 0 0;accent-color:#125748;height:30px}
+.mh-radar .read span{overflow-wrap:anywhere}
+.mh-radar .read small{line-height:1.4}

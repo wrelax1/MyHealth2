@@ -16,7 +16,7 @@ function addDays(date,n){const d=new Date(date+"T12:00:00Z");d.setUTCDate(d.getU
 function weekday(date){return new Date(date+"T12:00:00Z").getUTCDay();}
 function effectiveDelay(s,date){return s.delay+(s.holdStart?Math.min(s.holdDays,Math.max(0,daysBetween(s.holdStart,date))):0);}
 function getPlan(date,s){const elapsed=daysBetween(s.start,date);const week=Math.max(1,Math.floor((elapsed-effectiveDelay(s,date))/7)+1);const level=Math.min(5,Math.floor((week-1)/2));return {week,minutes:[15,20,25,30,35,40][level],intensity:["Très faible","Faible","Faible","Faible à modérée","Modérée","Modérée"][level],bike:elapsed>=0&&s.bikeDays.includes(weekday(date)),strength:elapsed>=0&&s.strengthDays.includes(weekday(date))};}
-function freshDay(date,s){return {date,scoreVersion:4,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:0,chocolate:0,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:s.chocGrams,closed:false};}
+function freshDay(date,s){return {date,scoreVersion:4,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:0,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:s.chocGrams,closed:false};}
 function scoreVersion(day){return day.scoreVersion===4?4:day.scoreVersion===3?3:day.scoreVersion===2?2:1;}
 function validSleepMinutes(v){return Number.isInteger(v)&&v>=0&&v<=1440;}
 function formatDuration(minutes){if(!validSleepMinutes(minutes))return "—";return Math.floor(minutes/60)+" h "+String(minutes%60).padStart(2,"0");}
@@ -34,7 +34,7 @@ function scoreDetails(day){
       if(validSleepMinutes(day.sleepMinutes))value=max*Math.min(1,day.sleepMinutes/(day.sleepTarget??DEFAULT_SLEEP_TARGET));
     }else if(key==="wine"){
       if(day.wine===0)value=max;
-      else if(day.wine===1)value=max/2;
+      else if(day.wine>0&&day.wine<2)value=max*(1-day.wine/2);
     }else if(key==="chocolate"){
       if(day.chocolate===0)value=max;
       else if(day.chocolate===1)value=version>=2?max:max/2;
