@@ -148,15 +148,15 @@ function addWeek(result,p,days,until,current){
   for(let i=0;i<7;i++){
     const date=addDays(until,-i),d=entries.get(date)||{},old=p.records?.[date]||{};
     const minutes=activityMinutes(d).endurance;
-    if(minutes!==null)move.push(minutes);
+    if(minutes!==null&&(minutes>0||d.closed||d.checks?.bike===true||Number.isFinite(d.walkMin)||Number.isFinite(d.otherMin)))move.push(minutes);
     else if(Number.isFinite(old.move))move.push(old.move);
     if(Number.isFinite(d.wine)){
       if(d.alcoholAll){wine.push(d.wine);if(!d.closed)wineOpen++;}
       else legacy++;
     }
-    if([0,1,2].includes(d.sugar))sugar.push(d.sugar);
+    if(confirmedHabit(d,"sugar")&&[0,1,2].includes(d.sugar))sugar.push(d.sugar);
     const value=d.stress===undefined?old.stress:d.stress;
-    if(Number.isFinite(value))stress.push(value);
+    if(confirmedHabit(d,"stress")&&Number.isFinite(value))stress.push(value);
   }
   const sum=a=>a.reduce((s,x)=>s+x,0);
   if(move.length)result.move={v:sum(move),date:until,n:move.length};
@@ -228,7 +228,7 @@ function ringRadius(k,v,p={},r={v},partial=false){
 const priorityAxes=new Set(["wine","move"]);
 function provisionalRadar(k,r){return !!r&&priorityAxes.has(k)&&(r.n<7||!!r.open);}
 function pressureSummary(days,until){
-  const latest=days.filter(d=>d.date<=until&&["high","normal","low"].includes(d.pressureFeeling)).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  const latest=days.filter(d=>d.date<=until&&confirmedHabit(d,"pressureFeeling")&&["high","normal","low"].includes(d.pressureFeeling)).sort((a,b)=>b.date.localeCompare(a.date))[0];
   return latest?({high:"Haute",normal:"Normale",low:"Basse"}[latest.pressureFeeling]+" · "+latest.date.split("-").reverse().join(".")):"Non renseignée";
 }
 function radarSVG(now,old,demo,profile={}){
@@ -301,7 +301,7 @@ function mountRadar(root){
   <p>Sel · les deux réponses du profil valent chacune 0, 1 ou 2 dans l’ordre. Somme 0 en vert, 1–2 en orange, 3–4 en rouge. Ce repère d’habitudes ne mesure pas les grammes. Tabac actuel en rouge. Sommeil · rouge sous 7 h, orange au-delà de 9 h.</p>
   <p>Activité · cumul de 7 jours de vélo, marche active et autre cardio. Le renforcement, les abdos et les autres activités douces figurent dans Mon activité sans compter automatiquement pour l’endurance. Repère de durée : moins de 60 min en rouge, 60 à moins de 150 en orange, dès 150 en vert. L’intensité n’est plus vérifiée dans la saisie : le vert ne confirme donc pas l’atteinte des 150 minutes d’intensité modérée recommandées. Si la semaine est incomplète, un point creux montre le cumul partiel, sans valider un niveau. Une journée sans activité se déclare avec le bouton 0 min. Une durée saisie suffit à renseigner la journée.</p>
   <p>Alcool · verres toutes boissons renseignés, même sans clôture. Les points creux et les traits pointillés signalent un cumul incomplet ou provisoire. Les jours manquants ne sont pas comptés comme zéro. Rouge au-delà de 10 verres en 7 jours, de 2 dans une journée ou de 5 jours avec alcool. Semaine confirmée à zéro en vert, autre consommation en orange hors dépassement. Les anciens relevés de vin seul restent dans l’historique.</p>
-  <p>Stress · moyenne des jours renseignés sur 7. Vert jusqu’à 3, orange au-delà de 3 et jusqu’à 6, rouge au-delà. Les couleurs sont des conventions de suivi, pas des seuils diagnostiques. Sucre · estimation personnelle du jour (faible = 0, modérée = 1, élevée = 2), moyenne des jours renseignés. Couleurs de suivi : vert jusqu’à 0,5, orange au-delà et sous 1,5, rouge dès 1,5. Ce n’est ni une mesure du sucre en grammes ni une glycémie. Tension ressentie : information séparée, jamais convertie en mmHg ou utilisée pour positionner l’axe Tension. Le vert ne garantit pas une bonne santé.</p></details>
+  <p>Stress · moyenne des jours renseignés sur 7. Faible = 2, modéré = 5, élevé = 8. Les anciens relevés sur 10 restent inchangés. Les choix par défaut de stress, sucre et tension sont pris en compte après confirmation ou clôture. Vert jusqu’à 3, orange au-delà de 3 et jusqu’à 6, rouge au-delà. Les couleurs sont des conventions de suivi, pas des seuils diagnostiques. Sucre · estimation personnelle du jour (faible = 0, modérée = 1, élevée = 2), moyenne des jours renseignés. Couleurs de suivi : vert jusqu’à 0,5, orange au-delà et sous 1,5, rouge dès 1,5. Ce n’est ni une mesure du sucre en grammes ni une glycémie. Tension ressentie : information séparée, jamais convertie en mmHg ou utilisée pour positionner l’axe Tension. Le vert ne garantit pas une bonne santé.</p></details>
 `;
   const el=q=>box.querySelector(q), form=el("form"), date=form.elements.date, toggle=el("button"), period=el("select");
   let demo=false;

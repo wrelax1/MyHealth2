@@ -52,7 +52,32 @@ function addDays(date,n){const d=new Date(date+"T12:00:00Z");d.setUTCDate(d.getU
 function weekday(date){return new Date(date+"T12:00:00Z").getUTCDay();}
 function effectiveDelay(s,date){return s.delay+(s.holdStart?Math.min(s.holdDays,Math.max(0,daysBetween(s.holdStart,date))):0);}
 function getPlan(date,s){const elapsed=daysBetween(s.start,date);const week=Math.max(1,Math.floor((elapsed-effectiveDelay(s,date))/7)+1);const level=Math.min(5,Math.floor((week-1)/2));return {week,minutes:[15,20,25,30,35,40][level],intensity:["Très faible","Faible","Faible","Faible à modérée","Modérée","Modérée"][level],bike:elapsed>=0&&s.bikeDays.includes(weekday(date)),strength:elapsed>=0&&s.strengthDays.includes(weekday(date))};}
-function freshDay(date,s){return {date,scoreVersion:5,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:null,sugar:null,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:null,exerciseTargets:exerciseTargets(s.exerciseTargets),activityChecks:{},closed:false};}
+const DEFAULT_BIKE_MIN=15;
+const HABIT_DEFAULTS={stress:5,sugar:1,pressureFeeling:"normal"};
+function setBikeChecked(d,checked){
+  d.checks.bike=checked;
+  d.bikeMin=checked?DEFAULT_BIKE_MIN:0;
+  d.bikeSuggested=checked;
+}
+function normalizeOpenBike(d){
+  if(d.closed)return false;
+  if(!d.checks.bike&&(d.bikeMin!==0||d.bikeSuggested===true)){setBikeChecked(d,false);return true;}
+  if(d.checks.bike&&(!Number.isFinite(d.bikeMin)||d.bikeMin<=0)){
+    const next={...d,checks:{...d.checks}};
+    setBikeChecked(next,true);
+    if(activityMinutes(next).total<=1440){Object.assign(d,next);return true;}
+  }
+  return false;
+}
+function stressChoiceValue(value){
+  return Number.isFinite(value)?value<=3?2:value<=6?5:8:null;
+}
+function confirmedHabit(d,key){return d.closed||!d.defaultHabits?.[key];}
+function freshDay(date,s){
+  const oldStress=s.profile?.records?.[date]?.stress;
+  const defaultHabits={stress:!Number.isFinite(oldStress),sugar:true,pressureFeeling:true};
+  return {date,scoreVersion:5,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:null,...HABIT_DEFAULTS,stress:Number.isFinite(oldStress)?oldStress:HABIT_DEFAULTS.stress,defaultHabits,bikeMin:0,bikeSuggested:false,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:null,exerciseTargets:exerciseTargets(s.exerciseTargets),activityChecks:{},closed:false};
+}
 function scoreVersion(day){return day.scoreVersion===5?5:day.scoreVersion===4?4:day.scoreVersion===3?3:day.scoreVersion===2?2:1;}
 function validSleepMinutes(v){return Number.isInteger(v)&&v>=0&&v<=1440;}
 function formatDuration(minutes){if(!validSleepMinutes(minutes))return "—";return Math.floor(minutes/60)+" h "+String(minutes%60).padStart(2,"0");}

@@ -15,10 +15,13 @@ function persist(d){state.days.set(d.date,d);const copy=structuredClone(d);enque
 function update(change){const d=activeDay();change(d);d.closed=false;persist(d);refreshScore();}
 function upgradeTodayIfOpen(){
   const d=state.days.get(localISO());
-  if(d&&!d.closed&&scoreVersion(d)<5){
+  if(!d||d.closed)return;
+  let changed=normalizeOpenBike(d);
+  if(scoreVersion(d)<5){
     if(scoreVersion(d)===1)d.sleepTarget=state.settings.sleepTarget??DEFAULT_SLEEP_TARGET;
-    d.scoreVersion=5;persist(d);
+    d.scoreVersion=5;changed=true;
   }
+  if(changed)persist(d);
 }
 function persistSettings(){const copy=structuredClone(state.settings);enqueue(()=>DB.putSettings(copy)).catch(()=>{});}
 function setHeading(title,subtitle){$("#heading").textContent=title;$("#subHeading").textContent=subtitle;}
@@ -48,8 +51,9 @@ function sectionProgress(d,key){
   if(key==="evening"){
     // Le zéro par défaut ne prouve pas qu'une consommation a été confirmée.
     total+=2;
-    completed+=Number(Number.isFinite(d.wine))+Number([0,1,2].includes(d.sugar));
-    started=started||Number.isFinite(d.wine)||[0,1,2].includes(d.sugar)||d.pressureFeeling!=null;
+    const sugarKnown=[0,1,2].includes(d.sugar)&&confirmedHabit(d,"sugar");
+    completed+=Number(Number.isFinite(d.wine))+Number(sugarKnown);
+    started=started||Number.isFinite(d.wine)||sugarKnown||d.pressureFeeling!=null&&confirmedHabit(d,"pressureFeeling");
   }
   if(completed===total)return {label:"Terminé",style:"complete"};
   return started?{label:"En cours",style:"started"}:{label:"À faire",style:"todo"};
@@ -66,15 +70,13 @@ function strengthGoal(d,key){
   const t=d.exerciseTargets??exerciseTargets(state.settings.exerciseTargets);
   const label={chair:"Squats",calves:"Pointes",core:"Gainage",pushups:"Pompes",weights:"Haltères · 3 kg",bands:"Élastiques"}[key];
   const goal={chair:t.squats+" répétitions",calves:t.pointes+" répétitions",core:t.coreSets+" × "+t.coreSeconds+" s",pushups:t.pushups+" répétitions",weights:t.weights+" mouvements / bras",bands:""}[key];
-  const legacy=d.checks[key]&&d.activityChecks?.[key]!==true;
-  const oldLabel=key==="chair"?"Ancien : levers de chaise":key==="calves"?"Ancien : pointes et mollets":"Objectif non enregistré";
-  const target=key==="bands"?"":legacy?(d.date===localISO()?goal+" · "+oldLabel:oldLabel):!d.exerciseTargets&&d.date!==localISO()?"Objectif non enregistré":goal;
+  const target=key==="bands"||(!d.exerciseTargets&&d.date!==localISO())?"":goal;
   return '<div class="strength-goal">'+check(d,key,label)+'<small class="goal-caption">'+esc(target)+'</small></div>';
 }
 function activityInput(d,k,title){
-  const a=activityMinutes(d),v=d[k]??"",suggestion=a.suggested[k];
+  const a=activityMinutes(d),v=d[k]??(k==="bikeMin"&&!d.checks.bike?0:""),suggestion=a.suggested[k];
   const hint=suggestion==null?"—":"≈"+suggestion;
-  return '<label>'+title+'<input type="number" inputmode="numeric" min="0" max="1440" step="1" id="'+k+'" placeholder="'+hint+'" value="'+esc(v)+'"></label>';
+  return '<label>'+title+'<input type="number" inputmode="numeric" min="0" max="1440" step="1" id="'+k+'" placeholder="'+hint+'" value="'+esc(v)+'"'+(k==="bikeMin"&&!d.checks.bike?' disabled':'')+'></label>';
 }
 function meal(d,key,label){
   return '<div class="meal compact-meal"><div class="meal-head">'+check(d,key,label)+
@@ -100,17 +102,20 @@ function closeMessage(d){
     if(scoreVersion(d)>=5)return "Choisis ton estimation de sucre du jour.";
     return "Ancienne donnée manquante : applique le nouveau barème pour clôturer.";
   }
-  return "Confirme tes saisies en fin de journée.";
+  return Object.values(d.defaultHabits||{}).some(Boolean)?"Confirme tes saisies et les choix présélectionnés en clôturant.":"Confirme tes saisies en fin de journée.";
 }
 const DAILY_CHOICES={
+  stress:[["2","Faible"],["5","Modéré"],["8","Élevé"]],
   sugar:[["0","Faible"],["1","Modérée"],["2","Élevée"]],
   pressureFeeling:[["high","Haute"],["normal","Normale"],["low","Basse"]]
 };
 function dailyChoice(d,key,title,description){
-  return '<fieldset class="habit-choice"><legend>'+title+'</legend><div class="habit-options">'+DAILY_CHOICES[key].map(([value,label])=>'<label class="check"><input type="checkbox" data-habit-choice="'+key+'" value="'+value+'" '+(String(d[key])===value?"checked":"")+'><span>'+label+'</span></label>').join("")+'</div><p class="small-line">'+description+'</p></fieldset>';
+  const selected=key==="stress"?stressChoiceValue(d.stress===undefined?state.settings.profile?.records?.[d.date]?.stress:d.stress):d[key];
+  return '<fieldset class="habit-choice"><legend>'+title+'</legend><div class="habit-options">'+DAILY_CHOICES[key].map(([value,label])=>'<label class="check"><input type="checkbox" data-habit-choice="'+key+'" value="'+value+'" '+(String(selected)===value?"checked":"")+'><span>'+label+'</span></label>').join("")+'</div>'+(description?'<p class="small-line">'+description+'</p>':"")+'</fieldset>';
 }
 function choiceLabel(key,value){return DAILY_CHOICES[key].find(([v])=>v===String(value))?.[1]??"";}
 function renderDay(){
+  if(state.date===localISO())upgradeTodayIfOpen();
   const d=activeDay(),today=localISO(),score=scoreDetails(d),version=scoreVersion(d);
   setHeading(state.date===today?"Ma journée":"Journée passée",fullDate(d.date));
   const strengthRest=d.adapted||!d.plan.strength;
@@ -179,11 +184,7 @@ function renderDay(){
       ${section("evening","☾","Soir",`
         ${meal(d,"dinner","Dîner respecté")}
         ${counter(d,"wine","Alcool (verres)",d.alcoholAll?alcoholHint:"Ancien relevé de vin seul. Modifie ce compteur pour confirmer le total toutes boissons.")}
-        <div class="habits">
-          <div class="habit-title"><label for="stressToday">Stress ressenti</label><output id="stressValue"></output></div>
-          <input type="range" min="0" max="10" step="1" id="stressToday" value="${d.stress??state.settings.profile?.records?.[d.date]?.stress??5}">
-          <div class="habit-title"><small>0 · Détendu</small><button type="button" class="btn subtle compact" id="clearStress">Effacer</button><small>10 · Extrême</small></div>
-        </div>
+        ${dailyChoice(d,"stress","Stress ressenti","")}
         ${dailyChoice(d,"sugar","Sucre · toutes formes","Estimation personnelle du jour : sucre ajouté, miel, sirops, boissons, chocolat, desserts et autres aliments. Ce suivi ne mesure pas la glycémie.")}
         <div class="task">${check(d,"medPM","Médicaments du soir")}</div>
         ${dailyChoice(d,"pressureFeeling","Tension ressentie","Facultatif · impression personnelle, pas une mesure de tension artérielle.")}
@@ -287,37 +288,31 @@ function bindDay(){
     $("#enduranceTotal").textContent=a.endurance===null?"Endurance : non renseignée":"Dont endurance : "+(d.bikeSuggested?"≈ ":"")+a.endurance+" min";
     for(const k of ["absMin","strengthMin"])$("#"+k).placeholder=a.suggested[k]===null?"—":"≈"+a.suggested[k];
     $("#activityHint").textContent=(a.estimated?"≈ Temps estimé ; remplace les suggestions par tes durées réelles.":a.total===null?"Saisis tes durées ou coche les exercices effectués.":"Total des durées saisies, sans doublon.")+(a.unmeasured?" Des exercices anciens sans durée restent à compléter.":"");
-    const stress=d.stress===undefined?state.settings.profile?.records?.[d.date]?.stress:d.stress;
-    $("#stressValue").textContent=stress==null?"Non renseigné":stress+" / 10";
-    $("#stressToday").style.opacity=stress==null?".4":"1";
-    $("#stressToday").setAttribute("aria-valuetext",$("#stressValue").textContent);
-    if(stress!=null)$("#stressToday").value=stress;
+    $("#bikeMin").disabled=!d.checks.bike;
   }
   refreshHabits();
   $$("[data-habit-choice]").forEach(input=>input.onchange=()=>{
     const key=input.dataset.habitChoice;
-    const next=input.checked?(key==="sugar"?Number(input.value):input.value):null;
+    const next=input.checked?(key==="sugar"||key==="stress"?Number(input.value):input.value):null;
     const day=activeDay();
-    if(key==="sugar"&&scoreVersion(day)>=5){
-      update(d=>{d.sugar=next;});
+    const change=d=>{d[key]=next;if(d.defaultHabits)delete d.defaultHabits[key];};
+    if(key==="stress"||(key==="sugar"&&scoreVersion(day)>=5)){
+      update(change);
     }else{
       // La tension ressentie (et le sucre des anciens barèmes) ne modifie pas la note.
-      day[key]=next;persist(day);refreshScore();
+      change(day);persist(day);refreshScore();
     }
     $$('[data-habit-choice="'+key+'"]').forEach(el=>el.checked=String(next)===el.value);
   });
-  const stressInput=$("#stressToday");
-  function setStress(v){update(d=>{d.stress=v;});refreshHabits();}
-  stressInput.oninput=()=>setStress(stressInput.valueAsNumber);
-  stressInput.onclick=()=>{if(activeDay().stress!==stressInput.valueAsNumber)setStress(stressInput.valueAsNumber);};
-  $("#clearStress").onclick=()=>setStress(null);
   for(const key of activityKeys){
     const field=$("#"+key);
     field.onchange=()=>{
       const n=field.value===""?null:field.valueAsNumber, d=activeDay();
+      if(key==="bikeMin"&&(!d.checks.bike||n===null)){field.value=d.bikeMin??0;return;}
       if(!field.validity.valid||activityMinutes({...d,[key]:n}).total>1440){
         alert("Vérifie les minutes : nombres entiers, 1 440 min au total maximum.");field.value=d[key]??"";return;
       }
+      if(key==="bikeMin"&&n===0){update(day=>setBikeChecked(day,false));renderDay();return;}
       update(day=>{day[key]=n;if(key==="bikeMin")day.bikeSuggested=false;});refreshHabits();
     };
   }
@@ -337,16 +332,10 @@ function bindDay(){
       const field=key==="abs"?"absMin":"strengthMin";
       if(input.checked&&next[field]===0)next[field]=null;
     }
-    if(key==="bike"){
-      if(input.checked&&!next.bikeMin&&next.plan.bike&&!next.adapted){
-        next.bikeMin=next.plan.minutes;next.bikeSuggested=true;
-        if(activityMinutes(next).total>1440){next.bikeMin=d.bikeMin;next.bikeSuggested=d.bikeSuggested;}
-      }
-      if(!input.checked&&next.bikeSuggested){next.bikeMin=null;next.bikeSuggested=false;}
-    }
+    if(key==="bike")setBikeChecked(next,input.checked);
     if(activityMinutes(next).total>1440){alert("Le total des durées ne peut pas dépasser 1 440 min.");input.checked=!!d.checks[key];return;}
     update(day=>Object.assign(day,next));
-    for(const k of ["bikeMin","absMin","strengthMin"])$("#"+k).value=next[k]??"";
+    for(const k of ["bikeMin","absMin","strengthMin"])$("#"+k).value=next[k]??(k==="bikeMin"&&!next.checks.bike?0:"");
     input.closest("label").classList.toggle("done",input.checked);
     if(ACTIVE_EXERCISES.includes(key)&&d.date===localISO()&&input.closest(".strength-goal")){
       const wrapper=input.closest(".strength-goal");
@@ -382,7 +371,7 @@ function bindDay(){
       invalid.reportValidity();
       return;
     }
-    const d=activeDay();if(!scoreDetails(d).ready)return;d.closed=true;persist(d);refreshScore();};
+    const d=activeDay();if(!scoreDetails(d).ready)return;d.closed=true;delete d.defaultHabits;persist(d);refreshScore();};
 }
 function progressionStats(days,today=localISO()){
   const history=days.filter(d=>d.date<=today).slice().sort((a,b)=>a.date.localeCompare(b.date));
@@ -451,8 +440,8 @@ function renderHistory(){
 }
 function dl(name,body,type){const link=document.createElement("a");link.href=URL.createObjectURL(new Blob([body],{type}));link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);}
 function exportJSON(){dl("MyHealth-V2-"+localISO()+".json",JSON.stringify({format:"MyHealthV2",version:5,settings:state.settings,days:sorted()},null,2),"application/json");}
-function exportCSV(){const sep=";",quote=v=>'"'+String(v??"").replaceAll('"','""')+'"', rows=[["Date","Poids kg","Note /10","Clôturée","Abdominaux","Petit-déjeuner","Médicaments matin","Déjeuner","Gainage","Haltères","Élastiques","Vélo","Objectif vélo min","Dîner","Alcool (verres)","Portions chocolat (historique)","Portion g (historique)","Médicaments soir","Tour de taille cm","Ballonnements /10","Douleur /10","Repos adapté","Menu matin","Menu midi","Menu soir","Barème","Sommeil (min)","Objectif sommeil (min)","Créatine / protéines","Levers de chaise / squats","Pompes","Ceinture abdominale","Pointes","Source alcool","Vélo réel min","Marche active min","Autre activité min","Stress /10","Sucre (estimation)","Tension ressentie","Objectif squats","Objectif pointes","Gainage séries","Gainage secondes","Objectif pompes","Haltères mouvements / bras","Abdos min saisis","Renforcement min saisis","Mobilité / autre léger min","Vélo modéré (ancien relevé)","Activité totale min","Endurance min","Durées estimées","Exercices nouvelle saisie"]];
-  for(const d of sorted()){const ck=k=>d.checks[k]===true?"Oui":"Non", newCheck=(k,since=2)=>scoreVersion(d)<since&&d.checks[k]===undefined?"":ck(k);rows.push([d.date,d.weight,scoreForHistory(d),d.closed?"Oui":"Non",ck("abs"),ck("breakfast"),ck("medAM"),ck("lunch"),ck("core"),ck("weights"),ck("bands"),ck("bike"),d.plan.bike?d.plan.minutes:0,ck("dinner"),d.wine,d.chocolate,d.chocGrams,ck("medPM"),d.waist,d.bloating,d.pain,d.adapted?"Oui":"Non",d.menus.breakfast,d.menus.lunch,d.menus.dinner,scoreVersion(d),d.sleepMinutes??null,scoreVersion(d)>=2?(d.sleepTarget??DEFAULT_SLEEP_TARGET):null,newCheck("supplements"),newCheck("chair"),newCheck("pushups"),newCheck("belt",3),newCheck("calves",3),d.alcoholAll?"Toutes boissons":"Vin seul (ancien)",d.bikeMin,d.walkMin,d.otherMin,d.stress===undefined?state.settings.profile?.records?.[d.date]?.stress:d.stress,choiceLabel("sugar",d.sugar),choiceLabel("pressureFeeling",d.pressureFeeling),d.exerciseTargets?.squats,d.exerciseTargets?.pointes,d.exerciseTargets?.coreSets,d.exerciseTargets?.coreSeconds,d.exerciseTargets?.pushups,d.exerciseTargets?.weights,d.absMin,d.strengthMin,d.lightMin,d.bikeModerate===undefined?"":d.bikeModerate?"Oui":"Non",activityMinutes(d).total,activityMinutes(d).endurance,activityMinutes(d).estimated?"Oui":"Non",Object.keys(d.activityChecks||{}).filter(k=>d.activityChecks[k]).join(",")]);}
+function exportCSV(){const sep=";",quote=v=>'"'+String(v??"").replaceAll('"','""')+'"', rows=[["Date","Poids kg","Note /10","Clôturée","Abdominaux","Petit-déjeuner","Médicaments matin","Déjeuner","Gainage","Haltères","Élastiques","Vélo","Objectif vélo min","Dîner","Alcool (verres)","Portions chocolat (historique)","Portion g (historique)","Médicaments soir","Tour de taille cm","Ballonnements /10","Douleur /10","Repos adapté","Menu matin","Menu midi","Menu soir","Barème","Sommeil (min)","Objectif sommeil (min)","Créatine / protéines","Levers de chaise / squats","Pompes","Ceinture abdominale","Pointes","Source alcool","Vélo réel min","Marche active min","Autre activité min","Stress /10","Sucre (estimation)","Tension ressentie","Objectif squats","Objectif pointes","Gainage séries","Gainage secondes","Objectif pompes","Haltères mouvements / bras","Abdos min saisis","Renforcement min saisis","Mobilité / autre léger min","Vélo modéré (ancien relevé)","Activité totale min","Endurance min","Durées estimées","Exercices nouvelle saisie","Choix par défaut non confirmés"]];
+  for(const d of sorted()){const ck=k=>d.checks[k]===true?"Oui":"Non", newCheck=(k,since=2)=>scoreVersion(d)<since&&d.checks[k]===undefined?"":ck(k);rows.push([d.date,d.weight,scoreForHistory(d),d.closed?"Oui":"Non",ck("abs"),ck("breakfast"),ck("medAM"),ck("lunch"),ck("core"),ck("weights"),ck("bands"),ck("bike"),d.plan.bike?d.plan.minutes:0,ck("dinner"),d.wine,d.chocolate,d.chocGrams,ck("medPM"),d.waist,d.bloating,d.pain,d.adapted?"Oui":"Non",d.menus.breakfast,d.menus.lunch,d.menus.dinner,scoreVersion(d),d.sleepMinutes??null,scoreVersion(d)>=2?(d.sleepTarget??DEFAULT_SLEEP_TARGET):null,newCheck("supplements"),newCheck("chair"),newCheck("pushups"),newCheck("belt",3),newCheck("calves",3),d.alcoholAll?"Toutes boissons":"Vin seul (ancien)",d.bikeMin,d.walkMin,d.otherMin,d.stress===undefined?state.settings.profile?.records?.[d.date]?.stress:d.stress,choiceLabel("sugar",d.sugar),choiceLabel("pressureFeeling",d.pressureFeeling),d.exerciseTargets?.squats,d.exerciseTargets?.pointes,d.exerciseTargets?.coreSets,d.exerciseTargets?.coreSeconds,d.exerciseTargets?.pushups,d.exerciseTargets?.weights,d.absMin,d.strengthMin,d.lightMin,d.bikeModerate===undefined?"":d.bikeModerate?"Oui":"Non",activityMinutes(d).total,activityMinutes(d).endurance,activityMinutes(d).estimated?"Oui":"Non",Object.keys(d.activityChecks||{}).filter(k=>d.activityChecks[k]).join(","),d.closed?"":Object.keys(d.defaultHabits||{}).filter(k=>d.defaultHabits[k]).map(k=>({stress:"Stress",sugar:"Sucre",pressureFeeling:"Tension"}[k])).join(",")]);}
   dl("MyHealth-V2-"+localISO()+".csv","\uFEFF"+rows.map(r=>r.map(quote).join(sep)).join("\r\n"),"text/csv;charset=utf-8");
 }
 function validCount(v,min,max,stepInt=false){return v===null||(typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max&&(!stepInt||Number.isInteger(v)));}
@@ -497,6 +486,10 @@ function validateBackup(b){
       if(d.pressureFeeling!==null&&!["high","normal","low"].includes(d.pressureFeeling))throw Error("Tension ressentie invalide");
       extra.pressureFeeling=d.pressureFeeling;
     }
+    if(d.defaultHabits!==undefined){
+      if(!d.defaultHabits||typeof d.defaultHabits!=="object"||Array.isArray(d.defaultHabits)||Object.entries(d.defaultHabits).some(([k,v])=>!Object.hasOwn(HABIT_DEFAULTS,k)||typeof v!=="boolean"))throw Error("Valeurs quotidiennes par défaut invalides");
+      extra.defaultHabits=Object.fromEntries(Object.entries(d.defaultHabits));
+    }
     if(d.exerciseTargets!==undefined)extra.exerciseTargets=exerciseTargets(d.exerciseTargets);
     if(d.bikeModerate!==undefined){
       if(typeof d.bikeModerate!=="boolean")throw Error("Intensité vélo invalide");
@@ -520,7 +513,7 @@ function renderSettings(){
   const endPanel='</div></details>';
   const targets=exerciseTargets(s.exerciseTargets);
   const targetInputs='<div class="exercise-preferences"><h3>Objectifs de renforcement</h3><div class="form-grid">'+[["squats","Squats (rép.)"],["pointes","Pointes (rép.)"],["coreSets","Gainage (séries)"],["coreSeconds","Gainage (s / série)"],["pushups","Pompes (rép.)"],["weights","Haltères 3 kg (rép. / bras)"]].map(([k,l])=>'<label>'+l+'<input type="number" inputmode="numeric" min="1" max="'+EXERCISE_LIMITS[k]+'" step="1" data-exercise-target="'+k+'" value="'+targets[k]+'"></label>').join("")+'</div><p class="small-line">Modifiables avec ton physiothérapeute. Les objectifs s’appliquent aux nouvelles journées et au jour en cours avant toute nouvelle coche de renforcement ; pas d’augmentation automatique.</p></div>';
-  content.innerHTML='<div class="setting-grid settings-accordion">'+panel("program","Programme sportif")+'<div class="field"><label for="startDate" class="field-label">Date de début</label><input type="date" id="startDate" max="'+localISO()+'" value="'+s.start+'"></div><div class="field"><div class="field-label">Jours de vélo</div><div class="actions">'+choice("bikeDays")+'</div></div><div class="field"><div class="field-label">Jours de renforcement (squats, pointes, pompes, haltères, élastiques)</div><div class="actions">'+choice("strengthDays")+'</div></div><div class="notice">Semaine actuelle : '+getPlan(localISO(),s).week+' · '+getPlan(localISO(),s).minutes+' min. La progression est un repère : ne monte de niveau que si tu récupères bien.</div><button id="delay" class="btn secondary">Prolonger le niveau de 2 semaines</button><p class="small-line" style="margin-top:7px">Décalage cumulé : '+effectiveDelay(s,localISO())+' jours. Les jours déjà enregistrés restent inchangés.</p>'+targetInputs+endPanel+panel("preferences","Préférences")+' <div class="field"><label class="field-label" for="sleepTarget">Objectif de sommeil</label><select id="sleepTarget">'+[360,390,420,450,480,510,540].map(v=>'<option value="'+v+'" '+(v===(s.sleepTarget??DEFAULT_SLEEP_TARGET)?"selected":"")+'>'+formatDuration(v)+'</option>').join("")+'</select><p class="small-line">Les nouveaux jours utilisent cet objectif. Les anciens gardent le leur.</p></div><p class="small-line">Les menus sont des idées, pas des prescriptions. Ajuste les quantités à tes besoins et à ta faim. Les médicaments restent ceux prescrits par ton médecin.</p>'+endPanel+panel("points","Barème de notation")+' <div class="table-wrap score-table"><table><tbody><tr><td>Sommeil</td><td>2</td></tr><tr><td>Chaque repas</td><td>1</td></tr><tr><td>Abdos / pointes / gainage / pompes</td><td>0,25 chacun</td></tr><tr><td>Ceinture abdominale (20 min)</td><td>0,25</td></tr><tr><td>Squats / haltères / élastiques</td><td>0,5 chacun</td></tr><tr><td>Vélo</td><td>1,25</td></tr><tr><td>Alcool : 0 / 1 / 2+</td><td>0,75 / 0,375 / 0</td></tr><tr><td>Sucre : faible / modérée / élevée</td><td>0,25 / 0,25 / 0</td></tr></tbody></table></div><p class="small-line">Sommeil 20 %, alimentation 40 %, sport 40 % les jours de programme complet. Poids, compléments et médicaments : suivis sans points. La note mesure le suivi de la routine, pas l’efficacité d’un exercice. Note ramenée sur 10 selon les activités prévues. Les anciennes journées conservent leur barème. La note n’est pas un indicateur médical.</p>'+endPanel+panel("backup","Sauvegarde et restauration")+' <p class="muted">'+state.days.size+' journée(s) conservée(s) dans ce navigateur.</p><div class="settings-actions"><button class="btn" id="saveJSON">Exporter une sauvegarde JSON</button><button class="btn secondary" id="saveCSV">Exporter pour Excel (CSV)</button><button class="btn secondary" id="importJSON">Restaurer une sauvegarde JSON</button><input type="file" id="backupFile" accept=".json,application/json" hidden><button class="btn secondary" id="persistent">Demander la conservation durable</button></div><p class="notice">Sauvegarde régulièrement. Effacer les données du navigateur ou changer d’appareil efface ou sépare ton historique. Les fichiers exportés contiennent des données personnelles.</p>'+endPanel+panel("privacy","Installation et confidentialité")+' <p>Aucune connexion, aucun compte et aucun transfert de tes données. Les fichiers de l’application sont mis en cache pour fonctionner hors ligne après un premier chargement réussi.</p><p class="small-line">Sur smartphone, ouvre la version HTTPS dans ton navigateur puis utilise « Ajouter à l’écran d’accueil » ou « Installer l’application ». Sur PC, utilise l’option d’installation de ton navigateur si disponible.</p>'+endPanel+'</div><p class="footer-note settings-version">Version 2.0.0-alpha.7 · Usage personnel</p>';
+  content.innerHTML='<div class="setting-grid settings-accordion">'+panel("program","Programme sportif")+'<div class="field"><label for="startDate" class="field-label">Date de début</label><input type="date" id="startDate" max="'+localISO()+'" value="'+s.start+'"></div><div class="field"><div class="field-label">Jours de vélo</div><div class="actions">'+choice("bikeDays")+'</div></div><div class="field"><div class="field-label">Jours de renforcement (squats, pointes, pompes, haltères, élastiques)</div><div class="actions">'+choice("strengthDays")+'</div></div><div class="notice">Semaine actuelle : '+getPlan(localISO(),s).week+' · '+getPlan(localISO(),s).minutes+' min. La progression est un repère : ne monte de niveau que si tu récupères bien.</div><button id="delay" class="btn secondary">Prolonger le niveau de 2 semaines</button><p class="small-line" style="margin-top:7px">Décalage cumulé : '+effectiveDelay(s,localISO())+' jours. Les jours déjà enregistrés restent inchangés.</p>'+targetInputs+endPanel+panel("preferences","Préférences")+' <div class="field"><label class="field-label" for="sleepTarget">Objectif de sommeil</label><select id="sleepTarget">'+[360,390,420,450,480,510,540].map(v=>'<option value="'+v+'" '+(v===(s.sleepTarget??DEFAULT_SLEEP_TARGET)?"selected":"")+'>'+formatDuration(v)+'</option>').join("")+'</select><p class="small-line">Les nouveaux jours utilisent cet objectif. Les anciens gardent le leur.</p></div><p class="small-line">Les menus sont des idées, pas des prescriptions. Ajuste les quantités à tes besoins et à ta faim. Les médicaments restent ceux prescrits par ton médecin.</p>'+endPanel+panel("points","Barème de notation")+' <div class="table-wrap score-table"><table><tbody><tr><td>Sommeil</td><td>2</td></tr><tr><td>Chaque repas</td><td>1</td></tr><tr><td>Abdos / pointes / gainage / pompes</td><td>0,25 chacun</td></tr><tr><td>Ceinture abdominale (20 min)</td><td>0,25</td></tr><tr><td>Squats / haltères / élastiques</td><td>0,5 chacun</td></tr><tr><td>Vélo</td><td>1,25</td></tr><tr><td>Alcool : 0 / 1 / 2+</td><td>0,75 / 0,375 / 0</td></tr><tr><td>Sucre : faible / modérée / élevée</td><td>0,25 / 0,25 / 0</td></tr></tbody></table></div><p class="small-line">Sommeil 20 %, alimentation 40 %, sport 40 % les jours de programme complet. Poids, compléments et médicaments : suivis sans points. La note mesure le suivi de la routine, pas l’efficacité d’un exercice. Note ramenée sur 10 selon les activités prévues. Les anciennes journées conservent leur barème. La note n’est pas un indicateur médical.</p>'+endPanel+panel("backup","Sauvegarde et restauration")+' <p class="muted">'+state.days.size+' journée(s) conservée(s) dans ce navigateur.</p><div class="settings-actions"><button class="btn" id="saveJSON">Exporter une sauvegarde JSON</button><button class="btn secondary" id="saveCSV">Exporter pour Excel (CSV)</button><button class="btn secondary" id="importJSON">Restaurer une sauvegarde JSON</button><input type="file" id="backupFile" accept=".json,application/json" hidden><button class="btn secondary" id="persistent">Demander la conservation durable</button></div><p class="notice">Sauvegarde régulièrement. Effacer les données du navigateur ou changer d’appareil efface ou sépare ton historique. Les fichiers exportés contiennent des données personnelles.</p>'+endPanel+panel("privacy","Installation et confidentialité")+' <p>Aucune connexion, aucun compte et aucun transfert de tes données. Les fichiers de l’application sont mis en cache pour fonctionner hors ligne après un premier chargement réussi.</p><p class="small-line">Sur smartphone, ouvre la version HTTPS dans ton navigateur puis utilise « Ajouter à l’écran d’accueil » ou « Installer l’application ». Sur PC, utilise l’option d’installation de ton navigateur si disponible.</p>'+endPanel+'</div><p class="footer-note settings-version">Version 2.0.0-alpha.8 · Usage personnel</p>';
   $$("[data-settings-panel]").forEach(el=>el.addEventListener("toggle",()=>{panels[el.dataset.settingsPanel]=el.open;}));
   $("#startDate").onchange=e=>{if(validDate(e.target.value)&&e.target.value<=localISO()){state.settings.start=e.target.value;state.settings.delay=0;state.settings.holdStart=null;state.settings.holdDays=0;persistSettings();renderSettings();}};
   $$("[data-schedule]").forEach(input=>input.onchange=()=>{const k=input.dataset.schedule;state.settings[k]=$$('[data-schedule="'+k+'"]').filter(x=>x.checked).map(x=>Number(x.value));persistSettings();});
