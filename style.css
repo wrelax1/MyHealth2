@@ -366,3 +366,11 @@
 #stressToday{width:100%;margin:10px 0 0;accent-color:#125748;height:30px}
 .mh-radar .read span{overflow-wrap:anywhere}
 .mh-radar .read small{line-height:1.4}
+
+/* Suivis qualitatifs : trois choix exclusifs, sans défaut. */
+.habit-choice{min-width:0;margin:10px 0;padding:10px;border:1px solid #dbe8e1;border-radius:11px;background:#f1f7f4}
+.habit-choice legend{font-weight:700;font-size:14px;padding:0 4px}
+.habit-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.habit-options .check{display:flex;align-items:center;justify-content:center;gap:5px;font-size:13px;min-height:42px;margin:0;background:#fff;border:1px solid #dbe8e1;border-radius:8px;padding:5px 2px;white-space:nowrap}
+.habit-options .check input{width:19px;height:19px;flex-shrink:0;margin:0}
+.habit-choice .small-line{margin:4px 0 0}

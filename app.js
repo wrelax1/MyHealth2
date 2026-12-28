@@ -77,6 +77,14 @@ function closeMessage(d){
   if(!result.countsKnown)return "Renseigne l’alcool et le chocolat, même à zéro.";
   return "Confirme tes saisies en fin de journée.";
 }
+const DAILY_CHOICES={
+  sugar:[["0","Faible"],["1","Modérée"],["2","Élevée"]],
+  pressureFeeling:[["high","Haute"],["normal","Normale"],["low","Basse"]]
+};
+function dailyChoice(d,key,title,description){
+  return '<fieldset class="habit-choice"><legend>'+title+'</legend><div class="habit-options">'+DAILY_CHOICES[key].map(([value,label])=>'<label class="check"><input type="checkbox" data-habit-choice="'+key+'" value="'+value+'" '+(String(d[key])===value?"checked":"")+'><span>'+label+'</span></label>').join("")+'</div><p class="small-line">'+description+'</p></fieldset>';
+}
+function choiceLabel(key,value){return DAILY_CHOICES[key].find(([v])=>v===String(value))?.[1]??"";}
 function renderDay(){
   const d=activeDay(),today=localISO(),score=scoreDetails(d),version=scoreVersion(d);
   setHeading(state.date===today?"Ma journée":"Journée passée",fullDate(d.date));
@@ -149,6 +157,7 @@ function renderDay(){
           <div class="habit-title"><small>0 · Détendu</small><button type="button" class="btn subtle compact" id="clearStress">Effacer</button><small>10 · Extrême</small></div>
         </div>
         ${counter(d,"chocolate","Chocolat (portions)","Une portion de référence : "+d.chocGrams+" g.")}
+        ${dailyChoice(d,"sugar","Sucre · toutes formes","Estimation personnelle du jour : sucre ajouté, miel, sirops, boissons, chocolat, desserts et autres aliments. Ce suivi ne mesure pas la glycémie.")}
         <div class="task">${check(d,"medPM","Médicaments du soir")}</div>
       `)}
       ${section("optional","＋","Indicateurs facultatifs",`
@@ -158,7 +167,9 @@ function renderDay(){
       `)}
     </div>
     <div class="card section daily-close">
-      <h2>Bilan du jour</h2><p class="muted" id="closeInfo">${closeMessage(d)}</p>
+      <h2>Bilan du jour</h2>
+      ${dailyChoice(d,"pressureFeeling","Tension ressentie","Facultatif · impression personnelle, pas une mesure de tension artérielle.")}
+      <p class="muted" id="closeInfo">${closeMessage(d)}</p>
       <button type="button" id="closeDay" class="btn full" ${d.closed||!score.ready?"disabled":""}>${d.closed?"✓ Journée clôturée":"Clôturer la journée"}</button>
       <p class="small-line">Une alternative équilibrée aux menus compte aussi. Les exercices grisés restent saisissables, sans points. La clôture confirme les données, même si tout n’a pas été effectué.</p>
     </div>`;
@@ -255,6 +266,13 @@ function bindDay(){
     if(stress!=null)$("#stressToday").value=stress;
   }
   refreshHabits();
+  $$("[data-habit-choice]").forEach(input=>input.onchange=()=>{
+    const key=input.dataset.habitChoice;
+    const next=input.checked?(key==="sugar"?Number(input.value):input.value):null;
+    // Ces observations ne changent pas la note, même après clôture.
+    const day=activeDay();day[key]=next;persist(day);
+    $$('[data-habit-choice="'+key+'"]').forEach(el=>el.checked=String(next)===el.value);
+  });
   const stressInput=$("#stressToday");
   function setStress(v){update(d=>{d.stress=v;});refreshHabits();}
   stressInput.oninput=()=>setStress(stressInput.valueAsNumber);
@@ -374,9 +392,9 @@ function renderHistory(){
   $$("[data-open]").forEach(b=>b.onclick=()=>{state.date=b.dataset.open;nav("today");});$("#historicNew").onclick=()=>{nav("today");$("#dayDate").focus();};
 }
 function dl(name,body,type){const link=document.createElement("a");link.href=URL.createObjectURL(new Blob([body],{type}));link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);}
-function exportJSON(){dl("MyHealth-V2-"+localISO()+".json",JSON.stringify({format:"MyHealthV2",version:2,settings:state.settings,days:sorted()},null,2),"application/json");}
-function exportCSV(){const sep=";",quote=v=>'"'+String(v??"").replaceAll('"','""')+'"', rows=[["Date","Poids kg","Note /10","Clôturée","Abdominaux","Petit-déjeuner","Médicaments matin","Déjeuner","Gainage","Haltères","Élastiques","Vélo","Objectif vélo min","Dîner","Alcool (verres)","Portions chocolat","Portion g","Médicaments soir","Tour de taille cm","Ballonnements /10","Douleur /10","Repos adapté","Menu matin","Menu midi","Menu soir","Barème","Sommeil (min)","Objectif sommeil (min)","Créatine / protéines","Levers de chaise","Pompes","Ceinture abdominale","Pointes et mollets","Source alcool","Vélo réel min","Marche active min","Autre activité min","Stress /10"]];
-  for(const d of sorted()){const ck=k=>d.checks[k]===true?"Oui":"Non", newCheck=(k,since=2)=>scoreVersion(d)<since&&d.checks[k]===undefined?"":ck(k);rows.push([d.date,d.weight,scoreForHistory(d),d.closed?"Oui":"Non",ck("abs"),ck("breakfast"),ck("medAM"),ck("lunch"),ck("core"),ck("weights"),ck("bands"),ck("bike"),d.plan.bike?d.plan.minutes:0,ck("dinner"),d.wine,d.chocolate,d.chocGrams,ck("medPM"),d.waist,d.bloating,d.pain,d.adapted?"Oui":"Non",d.menus.breakfast,d.menus.lunch,d.menus.dinner,scoreVersion(d),d.sleepMinutes??null,scoreVersion(d)>=2?(d.sleepTarget??DEFAULT_SLEEP_TARGET):null,newCheck("supplements"),newCheck("chair"),newCheck("pushups"),newCheck("belt",3),newCheck("calves",3),d.alcoholAll?"Toutes boissons":"Vin seul (ancien)",d.bikeMin,d.walkMin,d.otherMin,d.stress===undefined?state.settings.profile?.records?.[d.date]?.stress:d.stress]);}
+function exportJSON(){dl("MyHealth-V2-"+localISO()+".json",JSON.stringify({format:"MyHealthV2",version:3,settings:state.settings,days:sorted()},null,2),"application/json");}
+function exportCSV(){const sep=";",quote=v=>'"'+String(v??"").replaceAll('"','""')+'"', rows=[["Date","Poids kg","Note /10","Clôturée","Abdominaux","Petit-déjeuner","Médicaments matin","Déjeuner","Gainage","Haltères","Élastiques","Vélo","Objectif vélo min","Dîner","Alcool (verres)","Portions chocolat","Portion g","Médicaments soir","Tour de taille cm","Ballonnements /10","Douleur /10","Repos adapté","Menu matin","Menu midi","Menu soir","Barème","Sommeil (min)","Objectif sommeil (min)","Créatine / protéines","Levers de chaise","Pompes","Ceinture abdominale","Pointes et mollets","Source alcool","Vélo réel min","Marche active min","Autre activité min","Stress /10","Sucre (estimation)","Tension ressentie"]];
+  for(const d of sorted()){const ck=k=>d.checks[k]===true?"Oui":"Non", newCheck=(k,since=2)=>scoreVersion(d)<since&&d.checks[k]===undefined?"":ck(k);rows.push([d.date,d.weight,scoreForHistory(d),d.closed?"Oui":"Non",ck("abs"),ck("breakfast"),ck("medAM"),ck("lunch"),ck("core"),ck("weights"),ck("bands"),ck("bike"),d.plan.bike?d.plan.minutes:0,ck("dinner"),d.wine,d.chocolate,d.chocGrams,ck("medPM"),d.waist,d.bloating,d.pain,d.adapted?"Oui":"Non",d.menus.breakfast,d.menus.lunch,d.menus.dinner,scoreVersion(d),d.sleepMinutes??null,scoreVersion(d)>=2?(d.sleepTarget??DEFAULT_SLEEP_TARGET):null,newCheck("supplements"),newCheck("chair"),newCheck("pushups"),newCheck("belt",3),newCheck("calves",3),d.alcoholAll?"Toutes boissons":"Vin seul (ancien)",d.bikeMin,d.walkMin,d.otherMin,d.stress===undefined?state.settings.profile?.records?.[d.date]?.stress:d.stress,choiceLabel("sugar",d.sugar),choiceLabel("pressureFeeling",d.pressureFeeling)]);}
   dl("MyHealth-V2-"+localISO()+".csv","\uFEFF"+rows.map(r=>r.map(quote).join(sep)).join("\r\n"),"text/csv;charset=utf-8");
 }
 function validCount(v,min,max,stepInt=false){return v===null||(typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max&&(!stepInt||Number.isInteger(v)));}
@@ -389,7 +407,7 @@ function validateSettings(s){
   return {profile:validateProfile(s.profile),sleepTarget:target,start:s.start,delay:s.delay,holdStart:s.holdStart??null,holdDays:s.holdDays??0,bikeDays:s.bikeDays.slice(),strengthDays:s.strengthDays.slice(),chocGrams:s.chocGrams};
 }
 function validateBackup(b){
-  if(!b||!((b.format==="MyHealth"&&[1,2,3,4].includes(b.version))||(b.format==="MyHealthV2"&&[1,2].includes(b.version)))||!Array.isArray(b.days)||b.days.length>50000)throw Error("Format de sauvegarde non reconnu");
+  if(!b||!((b.format==="MyHealth"&&[1,2,3,4].includes(b.version))||(b.format==="MyHealthV2"&&[1,2,3].includes(b.version)))||!Array.isArray(b.days)||b.days.length>50000)throw Error("Format de sauvegarde non reconnu");
   const settings=validateSettings(b.settings), dates=new Set();
   if(b.format==="MyHealth") settings.profile=state.settings.profile||{};
   const days=b.days.map(d=>{
@@ -411,6 +429,14 @@ function validateBackup(b){
       if(!validCount(d[k],0,k==="stress"?10:1440,true))throw Error("Durée ou stress invalide");
       extra[k]=d[k];
     }
+    if(d.sugar!==undefined){
+      if(d.sugar!==null&&![0,1,2].includes(d.sugar))throw Error("Estimation du sucre invalide");
+      extra.sugar=d.sugar;
+    }
+    if(d.pressureFeeling!==undefined){
+      if(d.pressureFeeling!==null&&!["high","normal","low"].includes(d.pressureFeeling))throw Error("Tension ressentie invalide");
+      extra.pressureFeeling=d.pressureFeeling;
+    }
     if((d.bikeMin||0)+(d.walkMin||0)+(d.otherMin||0)>1440)throw Error("Total d’activité invalide");
     return {...extra,date:d.date,scoreVersion:version,sleepMinutes:sleep,sleepTarget:target,checks:Object.fromEntries(CHECKS.filter(k=>d.checks[k]!==undefined).map(k=>[k,d.checks[k]===true])),weight:d.weight,waist:d.waist,bloating:d.bloating,pain:d.pain,wine:d.wine,chocolate:d.chocolate,menus:Object.fromEntries(Object.keys(MENUS).map(k=>[k,d.menus[k]])),plan:{week:p.week,minutes:p.minutes,intensity:p.intensity,bike:p.bike,strength:p.strength},chocGrams:d.chocGrams,closed:d.closed,adapted:d.adapted===true};
   });
@@ -423,7 +449,7 @@ function renderSettings(){
   const panels=state.settingsPanels??(state.settingsPanels={program:true,preferences:false,points:false,backup:false,privacy:false});
   const panel=(key,title)=>'<details class="card settings-panel" data-settings-panel="'+key+'"'+(panels[key]?" open":"")+'><summary>'+title+'<span class="settings-chevron" aria-hidden="true"></span></summary><div class="settings-body">';
   const endPanel='</div></details>';
-  content.innerHTML='<div class="setting-grid settings-accordion">'+panel("program","Programme sportif")+'<div class="field"><label for="startDate" class="field-label">Date de début</label><input type="date" id="startDate" max="'+localISO()+'" value="'+s.start+'"></div><div class="field"><div class="field-label">Jours de vélo</div><div class="actions">'+choice("bikeDays")+'</div></div><div class="field"><div class="field-label">Jours de renforcement (chaise, mollets, pompes, haltères, élastiques)</div><div class="actions">'+choice("strengthDays")+'</div></div><div class="notice">Semaine actuelle : '+getPlan(localISO(),s).week+' · '+getPlan(localISO(),s).minutes+' min. La progression est un repère : ne monte de niveau que si tu récupères bien.</div><button id="delay" class="btn secondary">Prolonger le niveau de 2 semaines</button><p class="small-line" style="margin-top:7px">Décalage cumulé : '+effectiveDelay(s,localISO())+' jours. Les jours déjà enregistrés restent inchangés.</p>'+endPanel+panel("preferences","Préférences")+' <div class="field"><label class="field-label" for="sleepTarget">Objectif de sommeil</label><select id="sleepTarget">'+[360,390,420,450,480,510,540].map(v=>'<option value="'+v+'" '+(v===(s.sleepTarget??DEFAULT_SLEEP_TARGET)?"selected":"")+'>'+formatDuration(v)+'</option>').join("")+'</select><p class="small-line">Les nouveaux jours utilisent cet objectif. Les anciens gardent le leur.</p></div><div class="field"><label class="field-label" for="chocGrams">Portion de chocolat (g)</label><input id="chocGrams" type="number" min="1" max="250" step="1" value="'+s.chocGrams+'"></div><p class="small-line">Les menus sont des idées, pas des prescriptions. Ajuste les quantités à tes besoins et à ta faim. Les médicaments restent ceux prescrits par ton médecin.</p>'+endPanel+panel("points","Barème de notation")+' <div class="table-wrap score-table"><table><tbody><tr><td>Sommeil</td><td>2</td></tr><tr><td>Chaque repas</td><td>1</td></tr><tr><td>Abdos / mollets / gainage / pompes</td><td>0,25 chacun</td></tr><tr><td>Ceinture abdominale (20 min)</td><td>0,25</td></tr><tr><td>Chaise / haltères / élastiques</td><td>0,5 chacun</td></tr><tr><td>Vélo</td><td>1,25</td></tr><tr><td>Alcool : 0 / 1 / 2+</td><td>0,75 / 0,375 / 0</td></tr><tr><td>Chocolat : 0 / 1 / 2+</td><td>0,25 / 0,25 / 0</td></tr></tbody></table></div><p class="small-line">Sommeil 20 %, alimentation 40 %, sport 40 % les jours de programme complet. Poids, compléments et médicaments : suivis sans points. La note mesure le suivi de la routine, pas l’efficacité d’un exercice. Note ramenée sur 10 selon les activités prévues. Les anciennes journées conservent leur barème. La note n’est pas un indicateur médical.</p>'+endPanel+panel("backup","Sauvegarde et restauration")+' <p class="muted">'+state.days.size+' journée(s) conservée(s) dans ce navigateur.</p><div class="settings-actions"><button class="btn" id="saveJSON">Exporter une sauvegarde JSON</button><button class="btn secondary" id="saveCSV">Exporter pour Excel (CSV)</button><button class="btn secondary" id="importJSON">Restaurer une sauvegarde JSON</button><input type="file" id="backupFile" accept=".json,application/json" hidden><button class="btn secondary" id="persistent">Demander la conservation durable</button></div><p class="notice">Sauvegarde régulièrement. Effacer les données du navigateur ou changer d’appareil efface ou sépare ton historique. Les fichiers exportés contiennent des données personnelles.</p>'+endPanel+panel("privacy","Installation et confidentialité")+' <p>Aucune connexion, aucun compte et aucun transfert de tes données. Les fichiers de l’application sont mis en cache pour fonctionner hors ligne après un premier chargement réussi.</p><p class="small-line">Sur smartphone, ouvre la version HTTPS dans ton navigateur puis utilise « Ajouter à l’écran d’accueil » ou « Installer l’application ». Sur PC, utilise l’option d’installation de ton navigateur si disponible.</p>'+endPanel+'</div><p class="footer-note settings-version">Version 2.0.0-alpha.3 · Usage personnel</p>';
+  content.innerHTML='<div class="setting-grid settings-accordion">'+panel("program","Programme sportif")+'<div class="field"><label for="startDate" class="field-label">Date de début</label><input type="date" id="startDate" max="'+localISO()+'" value="'+s.start+'"></div><div class="field"><div class="field-label">Jours de vélo</div><div class="actions">'+choice("bikeDays")+'</div></div><div class="field"><div class="field-label">Jours de renforcement (chaise, mollets, pompes, haltères, élastiques)</div><div class="actions">'+choice("strengthDays")+'</div></div><div class="notice">Semaine actuelle : '+getPlan(localISO(),s).week+' · '+getPlan(localISO(),s).minutes+' min. La progression est un repère : ne monte de niveau que si tu récupères bien.</div><button id="delay" class="btn secondary">Prolonger le niveau de 2 semaines</button><p class="small-line" style="margin-top:7px">Décalage cumulé : '+effectiveDelay(s,localISO())+' jours. Les jours déjà enregistrés restent inchangés.</p>'+endPanel+panel("preferences","Préférences")+' <div class="field"><label class="field-label" for="sleepTarget">Objectif de sommeil</label><select id="sleepTarget">'+[360,390,420,450,480,510,540].map(v=>'<option value="'+v+'" '+(v===(s.sleepTarget??DEFAULT_SLEEP_TARGET)?"selected":"")+'>'+formatDuration(v)+'</option>').join("")+'</select><p class="small-line">Les nouveaux jours utilisent cet objectif. Les anciens gardent le leur.</p></div><div class="field"><label class="field-label" for="chocGrams">Portion de chocolat (g)</label><input id="chocGrams" type="number" min="1" max="250" step="1" value="'+s.chocGrams+'"></div><p class="small-line">Les menus sont des idées, pas des prescriptions. Ajuste les quantités à tes besoins et à ta faim. Les médicaments restent ceux prescrits par ton médecin.</p>'+endPanel+panel("points","Barème de notation")+' <div class="table-wrap score-table"><table><tbody><tr><td>Sommeil</td><td>2</td></tr><tr><td>Chaque repas</td><td>1</td></tr><tr><td>Abdos / mollets / gainage / pompes</td><td>0,25 chacun</td></tr><tr><td>Ceinture abdominale (20 min)</td><td>0,25</td></tr><tr><td>Chaise / haltères / élastiques</td><td>0,5 chacun</td></tr><tr><td>Vélo</td><td>1,25</td></tr><tr><td>Alcool : 0 / 1 / 2+</td><td>0,75 / 0,375 / 0</td></tr><tr><td>Chocolat : 0 / 1 / 2+</td><td>0,25 / 0,25 / 0</td></tr></tbody></table></div><p class="small-line">Sommeil 20 %, alimentation 40 %, sport 40 % les jours de programme complet. Poids, compléments et médicaments : suivis sans points. La note mesure le suivi de la routine, pas l’efficacité d’un exercice. Note ramenée sur 10 selon les activités prévues. Les anciennes journées conservent leur barème. La note n’est pas un indicateur médical.</p>'+endPanel+panel("backup","Sauvegarde et restauration")+' <p class="muted">'+state.days.size+' journée(s) conservée(s) dans ce navigateur.</p><div class="settings-actions"><button class="btn" id="saveJSON">Exporter une sauvegarde JSON</button><button class="btn secondary" id="saveCSV">Exporter pour Excel (CSV)</button><button class="btn secondary" id="importJSON">Restaurer une sauvegarde JSON</button><input type="file" id="backupFile" accept=".json,application/json" hidden><button class="btn secondary" id="persistent">Demander la conservation durable</button></div><p class="notice">Sauvegarde régulièrement. Effacer les données du navigateur ou changer d’appareil efface ou sépare ton historique. Les fichiers exportés contiennent des données personnelles.</p>'+endPanel+panel("privacy","Installation et confidentialité")+' <p>Aucune connexion, aucun compte et aucun transfert de tes données. Les fichiers de l’application sont mis en cache pour fonctionner hors ligne après un premier chargement réussi.</p><p class="small-line">Sur smartphone, ouvre la version HTTPS dans ton navigateur puis utilise « Ajouter à l’écran d’accueil » ou « Installer l’application ». Sur PC, utilise l’option d’installation de ton navigateur si disponible.</p>'+endPanel+'</div><p class="footer-note settings-version">Version 2.0.0-alpha.4 · Usage personnel</p>';
   $$("[data-settings-panel]").forEach(el=>el.addEventListener("toggle",()=>{panels[el.dataset.settingsPanel]=el.open;}));
   $("#startDate").onchange=e=>{if(validDate(e.target.value)&&e.target.value<=localISO()){state.settings.start=e.target.value;state.settings.delay=0;state.settings.holdStart=null;state.settings.holdDays=0;persistSettings();renderSettings();}};
   $$("[data-schedule]").forEach(input=>input.onchange=()=>{const k=input.dataset.schedule;state.settings[k]=$$('[data-schedule="'+k+'"]').filter(x=>x.checked).map(x=>Number(x.value));persistSettings();});

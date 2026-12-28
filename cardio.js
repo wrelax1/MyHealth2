@@ -101,10 +101,12 @@ const radarAxes=[
  ["wine","Alcool","Alcool · verres / 7 j",6],
  ["smoke","Tabac","Tabagisme actuel",1],
  ["stress","Stress","Stress · moyenne / 10",10],
- ["glu","Glycémie","Glycémie · mmol/L",15],
+ ["sugar","Sucre","Sucre · estimation moyenne / 2",2],
  ["bmi","IMC","IMC · kg/m²",50]
 ];
-const radarManual=new Set(["tc","hdl","pas","glu"]);
+// Conserver les anciennes glycémies dans les sauvegardes, sans les afficher.
+const radarManual=new Set(["tc","hdl","pas"]);
+const radarStored=new Set([...radarManual,"glu"]);
 function validateRadar(data){
   if(!data||typeof data!=="object"||Array.isArray(data))throw Error("Mesures invalides");
   const records={};
@@ -112,7 +114,7 @@ function validateRadar(data){
     if(!validDate(date)||date>localISO()||!row||typeof row!=="object")throw Error("Date de mesure invalide");
     const entry={};
     for(const [k,v] of Object.entries(row)){
-      if((!radarManual.has(k)&&!["salt","move","stress"].includes(k))||!Number.isFinite(v)||v<0||v>9999||
+      if((!radarStored.has(k)&&!["salt","move","stress"].includes(k))||!Number.isFinite(v)||v<0||v>9999||
        (["tc","hdl","pas","glu"].includes(k)&&v===0)||(k==="stress"&&v>10)||(k==="move"&&v>1440))throw Error("Mesure invalide, vérifie la valeur et son unité.");
       entry[k]=v;
     }
@@ -140,23 +142,27 @@ function radarValues(profile,days,until,after="",current=true){
 }
 function addWeek(result,p,days,until,current){
   const entries=new Map(days.map(d=>[d.date,d]));
-  const move=[],wine=[],stress=[];
+  const move=[],wine=[],stress=[],sugar=[];
+  let wineOpen=0;
   let legacy=0;
   for(let i=0;i<7;i++){
     const date=addDays(until,-i),d=entries.get(date)||{},old=p.records?.[date]||{};
     const parts=[d.bikeMin,d.walkMin,d.otherMin].filter(Number.isFinite);
     if(parts.length)move.push(parts.reduce((a,b)=>a+b,0));
     else if(Number.isFinite(old.move))move.push(old.move);
-    if(d.closed&&Number.isFinite(d.wine)){
-      if(d.alcoholAll)wine.push(d.wine);else legacy++;
+    if(Number.isFinite(d.wine)){
+      if(d.alcoholAll){wine.push(d.wine);if(!d.closed)wineOpen++;}
+      else legacy++;
     }
+    if([0,1,2].includes(d.sugar))sugar.push(d.sugar);
     const value=d.stress===undefined?old.stress:d.stress;
     if(Number.isFinite(value))stress.push(value);
   }
   const sum=a=>a.reduce((s,x)=>s+x,0);
   if(move.length)result.move={v:sum(move),date:until,n:move.length};
   if(stress.length)result.stress={v:sum(stress)/stress.length,date:until,n:stress.length};
-  if(wine.length)result.wine={v:sum(wine),date:until,n:wine.length,peak:Math.max(...wine),dry:wine.filter(v=>v===0).length,legacy};
+  if(wine.length)result.wine={v:sum(wine),date:until,n:wine.length,peak:Math.max(...wine),dry:wine.filter(v=>v===0).length,legacy,open:wineOpen};
+  if(sugar.length)result.sugar={v:sum(sugar)/sugar.length,date:until,n:sugar.length};
   if(current&&p.saltAdded&&p.saltFood){
     result.salt={v:cardioFields.saltAdded[1].indexOf(p.saltAdded)+cardioFields.saltFood[1].indexOf(p.saltFood),date:until};
   }
@@ -165,7 +171,7 @@ function statusOf(k,r,p){
   if(!r)return null;
   if(k==="wine"){
     if(r.v>10||r.peak>2||r.n-r.dry>5)return 0;
-    return r.n<7?null:r.v===0?2:1;
+    return r.n<7||r.open?null:r.v===0?2:1;
   }
   if(k==="move"&&r.n<7&&r.v<150)return null;
   return ringLevel(k,r.v,p);
@@ -189,12 +195,14 @@ function ringLevel(k,v,p={}){
     case "stress":return v>6?0:v>3?1:2;
     case "sleep":return v<7?0:v<=9?2:1;
     case "move":return v>=150?2:v>=60?1:0;
-    case "glu":return p.gluMin&&p.gluMax?(v<Number(p.gluMin)||v>Number(p.gluMax)?0:2):null;
+    // Convention de suivi subjective, pas un seuil nutritionnel ou médical.
+    case "sugar":return v<=0.5?2:v<1.5?1:0;
     default:return null;
   }
 }
-function ringRadius(k,v,p={},r={v}){
-  const level=statusOf(k,r,p);
+function ringRadius(k,v,p={},r={v},partial=false){
+  const known=statusOf(k,r,p);
+  const level=known===null&&partial?ringLevel(k,v,p):known;
   if(level===null)return null;
   // Interpolation uniquement graphique à l’intérieur de chaque zone.
   const up=(a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
@@ -212,11 +220,17 @@ function ringRadius(k,v,p={},r={v}){
     case "hdl":f=up(0,2);break;
     case "pas":f=v<90?up(60,90):band(1-up(140,200),1-up(120,140),0.6);break;
     case "sleep":f=level===0?up(0,7):level===1?1-up(9,14):0.65;break;
-    case "glu":f=level===0?1-Math.min(1,Math.max(+p.gluMin-v,v-p.gluMax)/5):0.65;break;
+    case "sugar":f=0.5;break;
   }
   return [0.12,0.43,0.74][level]+[0.245,0.235,0.225][level]*Math.max(0,Math.min(1,f));
 }
 
+const priorityAxes=new Set(["wine","move"]);
+function provisionalRadar(k,r){return !!r&&priorityAxes.has(k)&&(r.n<7||!!r.open);}
+function pressureSummary(days,until){
+  const latest=days.filter(d=>d.date<=until&&["high","normal","low"].includes(d.pressureFeeling)).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  return latest?({high:"Haute",normal:"Normale",low:"Basse"}[latest.pressureFeeling]+" · "+latest.date.split("-").reverse().join(".")):"Non renseignée";
+}
 function radarSVG(now,old,demo,profile={}){
   const pt=(i,v)=>[245+147*v*Math.sin(i*Math.PI/6),197-147*v*Math.cos(i*Math.PI/6)];
   const coords=(p)=>p.map(n=>n.toFixed(2)).join(",");
@@ -226,19 +240,20 @@ function radarSVG(now,old,demo,profile={}){
   radarAxes.forEach(([k,name],i)=>{
     const [x,y]=pt(i,k==="waist"?1.035:1.062);
     const a=i===0||i===6?"middle":i<6?"start":"end";
-    s+='<polyline points="245,197 '+coords(pt(i,1))+'" stroke="#173a46" stroke-opacity=".38"/><text font-family="Arial,sans-serif" font-size="'+(k==="waist"?13:17)+'" font-weight="600" fill="#163e44" text-anchor="'+a+'" x="'+x+'" y="'+(y+(i===0?-4:i===6?15:6))+'">'+name+'</text>';
+    s+='<polyline points="245,197 '+coords(pt(i,1))+'" stroke="#173a46" stroke-opacity=".38"/><text font-family="Arial,sans-serif" font-size="'+(k==="waist"?13:17)+'" font-weight="600" fill="#163e44" text-anchor="'+a+'" x="'+x+'" y="'+(y+(i===0?-4:i===6?15:6))+'">'+name+(!demo&&priorityAxes.has(k)&&!now[k]?' · —':'')+'</text>';
   });
   for(const [values,color,prev] of [[old,"white",true],[now,"#143e79",false]]){
     const points=radarAxes.map(([k,,,max],i)=>{
       if(!values[k])return null;
-      const radius=demo ? .07+.93*Math.min(1,values[k].v/max):ringRadius(k,values[k].v,profile,values[k]);
-      return radius===null?null:pt(i,radius);
+      const partial=!demo&&provisionalRadar(k,values[k]);
+      const radius=demo ? .07+.93*Math.min(1,values[k].v/max):ringRadius(k,values[k].v,profile,values[k],partial);
+      return radius===null?null:{xy:pt(i,radius),partial};
     });
     points.forEach((p,i)=>{
       const q=points[(i+1)%12];
-      if(p&&q)s+='<polyline points="'+coords(p)+' '+coords(q)+'" fill="none" stroke="'+color+'" stroke-width="'+(prev?2.5:3.2)+'" '+(prev?'stroke-dasharray="5 4"':'')+'/>';
+      if(p&&q)s+='<polyline points="'+coords(p.xy)+' '+coords(q.xy)+'" fill="none" stroke="'+color+'" stroke-width="'+(prev?2.5:3.2)+'" '+(prev||p.partial||q.partial?'stroke-dasharray="5 4"':'')+'/>';
     });
-    points.forEach(p=>{if(p)s+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+(prev?8:6)+'" fill="'+color+'" stroke="white" stroke-width="2.3"/>';});
+    points.forEach(p=>{if(p)s+='<circle cx="'+p.xy[0]+'" cy="'+p.xy[1]+'" r="'+(prev?8:6)+'" fill="'+(p.partial?"white":color)+'" stroke="'+(p.partial?"#143e79":"white")+'" stroke-width="2.6"/>';});
   }
   return s+'</svg>';
 }
@@ -273,21 +288,21 @@ function mountRadar(root){
   <button type="button" aria-pressed="false">Voir la démo</button></div>
   <p class="msg" role="status"></p>
   <div class="parts"><div><div class="plot"></div><div class="keys"></div></div><div class="readings"></div></div>
+  <p class="pressure-summary"></p>
   <details><summary>Ajouter ou corriger mes mesures</summary>
   <p>Choisis la date du relevé. Effacer une valeur puis enregistrer la retire de cette date.</p>
   <form><label>Date du relevé<input name="date" type="date" required max="${localISO()}" value="${localISO()}"></label>
   ${radarAxes.filter(([k])=>radarManual.has(k)).map(([k,,title])=>'<label>'+title+'<input type="number" inputmode="decimal" step="any" min="0" name="'+k+'"></label>').join("")}
   <button type="submit">Enregistrer</button></form><p role="status" class="saved"></p></details>
   <details><summary>Comment lire le graphique ?</summary><p>Les trois anneaux indiquent des catégories, sans calcul de risque. Le rayon varie aussi dans les anneaux selon la mesure. Les écarts graphiques sont indicatifs. Les valeurs réelles restent dans le tableau. Les repères généraux pour adultes peuvent différer de tes objectifs médicaux.</p>
-  <p>Activité, alcool et stress couvrent les 7 jours terminant à la date indiquée. Les autres mesures utilisent le dernier relevé disponible. Le sel et le tabac proviennent du profil actuel. L’IMC utilise la taille actuelle du profil. Le tabagisme actuel est affiché sans historique. Les axes vides restent sans point.</p>
+  <p>Activité, alcool, stress et sucre couvrent les 7 jours terminant à la date indiquée. Les autres mesures utilisent le dernier relevé disponible. Le sel et le tabac proviennent du profil actuel. L’IMC utilise la taille actuelle du profil. Le tabagisme actuel est affiché sans historique. Les axes sans données restent sans point ; alcool et activité affichent « — » près de leur nom si aucun relevé n’est disponible.</p>
   <p>Tour de taille · orange dès 94 cm chez l’homme ou 80 chez la femme, rouge dès 102 ou 88 cm. Sans sexe renseigné, seul un tour ≥ 102 cm est classé. Repères européens indicatifs, variables selon l’origine. IMC · orange de 25 à moins de 30, rouge en dessous de 18,5 ou dès 30.</p>
   <p>Cholestérol total · rouge dès 5 mmol/L. HDL · rouge à 1 mmol/L ou moins chez l’homme et 1,2 ou moins chez la femme. Systolique seule · rouge sous 90 ou dès 140 mmHg, orange de 120 à moins de 140. Une mesure isolée ne permet pas de diagnostiquer une hypertension.</p>
   <p>Sel · les deux réponses du profil valent chacune 0, 1 ou 2 dans l’ordre. Somme 0 en vert, 1–2 en orange, 3–4 en rouge. Ce repère d’habitudes ne mesure pas les grammes. Tabac actuel en rouge. Sommeil · rouge sous 7 h, orange au-delà de 9 h.</p>
-  <p>Activité modérée · cumul de 7 jours. Moins de 60 min en rouge, 60 à moins de 150 en orange, dès 150 en vert. Si le cumul est incomplet, pas de couleur avant 150. Une journée sans activité se déclare avec le bouton 0 min. Une durée saisie suffit à renseigner la journée.</p>
-  <p>Alcool · journées clôturées toutes boissons uniquement. Rouge au-delà de 10 verres en 7 jours, de 2 dans une journée ou de 5 jours avec alcool. Sinon, semaine complète à zéro en vert et consommation non nulle en orange. Un relevé incomplet reste sans couleur sauf dépassement déjà observé. Les anciens relevés de vin seul restent dans l’historique.</p>
-  <p>Stress · moyenne des jours renseignés sur 7. Vert jusqu’à 3, orange au-delà de 3 et jusqu’à 6, rouge au-delà. Les couleurs sont des conventions de suivi, pas des seuils diagnostiques. Glycémie · rouge hors de ta plage personnelle. Sans plage personnelle, la glycémie reste sans point. Le vert ne garantit pas une bonne santé.</p></details>
-  <details><summary>Mes repères personnels</summary><p>Pour la glycémie, utilise uniquement la plage convenue avec ton médecin pour des mesures prises dans les mêmes conditions. Laisse vide en cas de doute.</p>
-  <form class="goals"><label>Glycémie min · mmol/L<input name="gluMin" type="number" step="any" min="0"></label><label>Glycémie max · mmol/L<input name="gluMax" type="number" step="any" min="0"></label><button type="submit">Appliquer les repères</button></form><p class="goalInfo" role="status"></p></details>`;
+  <p>Activité modérée · cumul de 7 jours. Moins de 60 min en rouge, 60 à moins de 150 en orange, dès 150 en vert. Si la semaine est incomplète, un point creux montre le cumul partiel, sans valider un niveau. Une journée sans activité se déclare avec le bouton 0 min. Une durée saisie suffit à renseigner la journée.</p>
+  <p>Alcool · verres toutes boissons renseignés, même sans clôture. Les points creux et les traits pointillés signalent un cumul incomplet ou provisoire. Les jours manquants ne sont pas comptés comme zéro. Rouge au-delà de 10 verres en 7 jours, de 2 dans une journée ou de 5 jours avec alcool. Semaine confirmée à zéro en vert, autre consommation en orange hors dépassement. Les anciens relevés de vin seul restent dans l’historique.</p>
+  <p>Stress · moyenne des jours renseignés sur 7. Vert jusqu’à 3, orange au-delà de 3 et jusqu’à 6, rouge au-delà. Les couleurs sont des conventions de suivi, pas des seuils diagnostiques. Sucre · estimation personnelle du jour (faible = 0, modérée = 1, élevée = 2), moyenne des jours renseignés. Couleurs de suivi : vert jusqu’à 0,5, orange au-delà et sous 1,5, rouge dès 1,5. Ce n’est ni une mesure du sucre en grammes ni une glycémie. Tension ressentie : information séparée, jamais convertie en mmHg ou utilisée pour positionner l’axe Tension. Le vert ne garantit pas une bonne santé.</p></details>
+`;
   const el=q=>box.querySelector(q), form=el("form"), date=form.elements.date, toggle=el("button"), period=el("select");
   let demo=false;
   function fill(){
@@ -300,24 +315,27 @@ function mountRadar(root){
     const now=radarValues(p,days,today),old=radarValues(p,days,cut,"",false);
     for(const k in old)if(old[k].date===now[k]?.date)delete old[k];
     const sample=a=>Object.fromEntries(a.map((v,i)=>[radarAxes[i][0],{v:v*radarAxes[i][3]/119}]));
-    const placed=Object.keys(now).filter(k=>statusOf(k,now[k],p)!==null).length;
+    const placed=radarAxes.filter(([k])=>now[k]&&(statusOf(k,now[k],p)!==null||provisionalRadar(k,now[k]))).length;
     const count=Object.keys(now).length, compare=Object.keys(old).length>0;
     toggle.textContent=demo?"Mes données":"Voir la démo";
     toggle.setAttribute("aria-pressed",String(demo));period.disabled=demo;
     el(".msg").textContent=demo?"Démonstration · Données fictives, sans valeur clinique.":count?placed+" axes sur 12 affichés · Rouge au centre, vert au bord.":"Aucune mesure disponible. Ajoute tes mesures ci-dessous ou complète ton profil.";
+    el(".pressure-summary").hidden=demo;
+    el(".pressure-summary").textContent="Tension ressentie : "+pressureSummary(days,today)+" (hors radar)";
     el(".plot").innerHTML=demo?radarSVG(sample([83,91,88,53,78,97,88,64,108,78,84,62]),sample([69,82,77,43,65,70,75,45,108,62,75,53]),true):radarSVG(now,old,false,p);
     el(".keys").innerHTML='<strong style="color:#143e79">━ Actuel</strong>'+(demo||compare?'<span>┄ Il y a '+(demo?90:period.value)+' jours</span>':'');
     if(!demo)el(".keys").innerHTML+='<div style="width:100%;text-align:center;font-size:12px"><b style="color:#ac1934">● Défavorable</b>　<b style="color:#985000">● À surveiller</b>　<b style="color:#08624b">● Favorable</b></div>';
+    if(!demo)el(".keys").innerHTML+='<small style="width:100%;text-align:center">○ Trait pointillé : données partielles / provisoires.</small>';
     const label=(k,r)=>["Défavorable","À surveiller","Favorable"][statusOf(k,r,p)]??"Sans repère";
     const tint=(k,r)=>["#ac1934","#985000","#08624b"][statusOf(k,r,p)]??"#52636b";
     const cell=(r,k)=>{
-      if(!r)return '<span>—</span>';
+      if(!r)return '<span>—<small>Non renseigné</small></span>';
       const value=k==="smoke"?(r.v?"Oui":"Non"):k==="salt"?["Très peu","Peu","Modéré","Fréquent","Très fréquent"][r.v]:r.v.toLocaleString("fr-CH",{maximumFractionDigits:2});
       const detail=r.n? r.n+"/7 j"+(k==="wine"?" · "+r.dry+" sans alcool · max. "+r.peak.toLocaleString("fr-CH")+(r.legacy?" · "+r.legacy+" vin seul excl.":""):""):["smoke","salt"].includes(k)?"Profil":r.date.split("-").reverse().join(".");
-      const status=r.n&&statusOf(k,r,p)===null?"Incomplet":label(k,r);
-      return '<span><b>'+value+'</b><small>'+detail+'</small><small style="color:'+tint(k,r)+'">'+status+'</small></span>';
+      const status=provisionalRadar(k,r)?(r.open?"Provisoire":"Partiel"):r.n&&statusOf(k,r,p)===null?"Incomplet":label(k,r);
+      return '<span><b>'+value+'</b><small>'+detail+'</small><small style="color:'+(provisionalRadar(k,r)?"#52636b":tint(k,r))+'">'+status+'</small></span>';
     };
-    el(".readings").innerHTML=demo?'<p>Les deux tracés illustrent la maquette. Aucune donnée fictive n’est enregistrée.</p>':'<div class="read"><b>Mesure</b><span>Actuel</span><span>J−'+period.value+'</span></div>'+radarAxes.map(([k,,title])=>'<div class="read"><div>'+title+'</div>'+cell(now[k],k)+cell(old[k],k)+'</div>').join("")+'<p>Les cumuls excluent les jours non renseignés. L’alcool est pris en compte après clôture de la journée. La colonne J−'+period.value+' montre uniquement les relevés antérieurs distincts.</p>';
+    el(".readings").innerHTML=demo?'<p>Les deux tracés illustrent la maquette. Aucune donnée fictive n’est enregistrée.</p>':'<div class="read"><b>Mesure</b><span>Actuel</span><span>J−'+period.value+'</span></div>'+radarAxes.map(([k,,title])=>'<div class="read"><div>'+title+'</div>'+cell(now[k],k)+cell(old[k],k)+'</div>').join("")+'<p>Les cumuls excluent les jours non renseignés. L’alcool et l’activité sont visibles dès la saisie. La colonne J−'+period.value+' montre uniquement les relevés antérieurs distincts.</p>';
   }
   toggle.onclick=()=>{demo=!demo;redraw();};
   period.onchange=redraw;date.onchange=fill;
@@ -337,17 +355,6 @@ function mountRadar(root){
       el(".saved").textContent="Mesures enregistrées · "+day.split("-").reverse().join(".");
     }catch(err){if(save.disabled){state.settings.profile=p;redraw();}el(".saved").textContent=err.message;}
     finally{save.disabled=false;}
-  };
-  const goals=el(".goals");
-  const names=["gluMin","gluMax"];
-  for(const name of names)goals.elements[name].value=state.settings.profile?.[name]||"";
-  goals.onsubmit=e=>{
-    e.preventDefault();
-    try{
-      const raw=Object.fromEntries(names.map(n=>[n,goals.elements[n].value]));
-      state.settings.profile=validateProfile({...state.settings.profile,...raw});
-      persistSettings();demo=false;redraw();el(".goalInfo").textContent="Repères appliqués aux deux périodes.";
-    }catch(err){el(".goalInfo").textContent=err.message;}
   };
   fill();redraw();return redraw;
 }
