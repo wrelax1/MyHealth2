@@ -5,6 +5,7 @@ const POINTS_V1={abs:.5,breakfast:1,lunch:1,core:.5,weights:.5,bands:.5,bike:2,d
 const POINTS_V2={sleep:2,abs:.25,breakfast:1,lunch:1,chair:.5,core:.5,pushups:.25,weights:.5,bands:.5,bike:1.5,dinner:1,wine:.75,chocolate:.25};
 const POINTS_V3={sleep:2,abs:.25,breakfast:1,lunch:1,chair:.5,calves:.25,core:.5,pushups:.25,weights:.5,bands:.5,bike:1.25,dinner:1,wine:.75,chocolate:.25};
 const POINTS_V4={...POINTS_V3,belt:.25,core:.25};
+const POINTS_V5=Object.fromEntries(Object.entries(POINTS_V4).map(([key,points])=>[key==="chocolate"?"sugar":key,points]));
 const CHECKS=["abs","belt","breakfast","supplements","medAM","lunch","chair","calves","core","pushups","weights","bands","bike","dinner","medPM"];
 const STRENGTH_KEYS=["chair","calves","pushups","weights","bands"];
 const SPORT_KEYS=["abs","belt","core","bike",...STRENGTH_KEYS];
@@ -16,13 +17,13 @@ function addDays(date,n){const d=new Date(date+"T12:00:00Z");d.setUTCDate(d.getU
 function weekday(date){return new Date(date+"T12:00:00Z").getUTCDay();}
 function effectiveDelay(s,date){return s.delay+(s.holdStart?Math.min(s.holdDays,Math.max(0,daysBetween(s.holdStart,date))):0);}
 function getPlan(date,s){const elapsed=daysBetween(s.start,date);const week=Math.max(1,Math.floor((elapsed-effectiveDelay(s,date))/7)+1);const level=Math.min(5,Math.floor((week-1)/2));return {week,minutes:[15,20,25,30,35,40][level],intensity:["Très faible","Faible","Faible","Faible à modérée","Modérée","Modérée"][level],bike:elapsed>=0&&s.bikeDays.includes(weekday(date)),strength:elapsed>=0&&s.strengthDays.includes(weekday(date))};}
-function freshDay(date,s){return {date,scoreVersion:4,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:0,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:s.chocGrams,closed:false};}
-function scoreVersion(day){return day.scoreVersion===4?4:day.scoreVersion===3?3:day.scoreVersion===2?2:1;}
+function freshDay(date,s){return {date,scoreVersion:5,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:null,sugar:null,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:null,closed:false};}
+function scoreVersion(day){return day.scoreVersion===5?5:day.scoreVersion===4?4:day.scoreVersion===3?3:day.scoreVersion===2?2:1;}
 function validSleepMinutes(v){return Number.isInteger(v)&&v>=0&&v<=1440;}
 function formatDuration(minutes){if(!validSleepMinutes(minutes))return "—";return Math.floor(minutes/60)+" h "+String(minutes%60).padStart(2,"0");}
 function applicable(day,key){if(day.adapted&&SPORT_KEYS.includes(key))return false;if(key==="bike")return day.plan.bike;if(STRENGTH_KEYS.includes(key))return day.plan.strength;return true;}
 function scoreDetails(day){
-  const version=scoreVersion(day),points=version===4?POINTS_V4:version===3?POINTS_V3:version===2?POINTS_V2:POINTS_V1;
+  const version=scoreVersion(day),points=version===5?POINTS_V5:version===4?POINTS_V4:version===3?POINTS_V3:version===2?POINTS_V2:POINTS_V1;
   const groups={sleep:{earned:0,total:0},food:{earned:0,total:0},sport:{earned:0,total:0}};
   let total=0,earned=0;
   for(const [key,max] of Object.entries(points)){
@@ -35,13 +36,16 @@ function scoreDetails(day){
     }else if(key==="wine"){
       if(day.wine===0)value=max;
       else if(day.wine>0&&day.wine<2)value=max*(1-day.wine/2);
+    }else if(key==="sugar"){
+      // Estimation personnelle : aucune différence de points entre faible et modérée.
+      if(day.sugar===0||day.sugar===1)value=max;
     }else if(key==="chocolate"){
       if(day.chocolate===0)value=max;
       else if(day.chocolate===1)value=version>=2?max:max/2;
     }else if(day.checks[key])value=max;
     earned+=value;group.earned+=value;
   }
-  const countsKnown=day.wine!==null&&day.wine!==undefined&&day.chocolate!==null&&day.chocolate!==undefined;
+  const countsKnown=day.wine!==null&&day.wine!==undefined&&(version>=5?[0,1,2].includes(day.sugar):day.chocolate!==null&&day.chocolate!==undefined);
   const sleepKnown=version===1||validSleepMinutes(day.sleepMinutes);
   return {score:Math.round(earned/total*100)/10,total,earned,groups,countsKnown,sleepKnown,ready:countsKnown&&sleepKnown};
 }
