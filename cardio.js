@@ -49,9 +49,12 @@ function renderCardio(){
   const root=content.firstChild;
   const profile=state.settings.profile||{};
   for(const [name,fields] of cardioGroups){
-    const section=document.createElement("section");
-    section.className="card";
-    section.innerHTML="<h2>"+name+"</h2>";
+    const section=document.createElement("details");
+    section.className="card settings-panel";
+    section.innerHTML='<summary>'+name+'<span class="settings-chevron" aria-hidden="true"></span></summary>';
+    const body=document.createElement("div");
+    body.className="settings-body";
+    section.append(body);
     root.append(section);
     for(const [k,[caption,type=["Oui","Non","Je ne sais pas"]]] of Object.entries(fields)){
       const label=document.createElement("label");
@@ -64,11 +67,11 @@ function renderCardio(){
       }else if(type==="date")Object.assign(field,{type,min:"1900-01-01",max:localISO()});
       else Object.assign(field,{type,min:"50",max:"250",step:"0.1",inputMode:"decimal"});
       field.value=profile[k]||"";
-      label.append(field);section.append(label);
+      label.append(field);body.append(label);
     }
   }
   const info=document.createElement("output");
-  root.firstChild.append(info);
+  root.firstChild.querySelector(".settings-body").append(info);
   function refresh(){
     const p=state.settings.profile||{};
     const stop=root.querySelector('[name=stopped]');
@@ -147,8 +150,10 @@ function addWeek(result,p,days,until,current){
   let legacy=0;
   for(let i=0;i<7;i++){
     const date=addDays(until,-i),d=entries.get(date)||{},old=p.records?.[date]||{};
-    const minutes=activityMinutes(d).endurance;
-    if(minutes!==null&&(minutes>0||d.closed||d.checks?.bike===true||Number.isFinite(d.walkMin)||Number.isFinite(d.otherMin)))move.push(minutes);
+    // Ne pas enregistrer une marche simplement présélectionnée comme réalisée.
+    const walkConfirmed=confirmedHabit(d,"walkMin");
+    const minutes=activityMinutes(walkConfirmed?d:{...d,walkMin:null}).endurance;
+    if(minutes!==null&&(minutes>0||d.closed||d.checks?.bike===true||(walkConfirmed&&Number.isFinite(d.walkMin))||Number.isFinite(d.otherMin)))move.push(minutes);
     else if(Number.isFinite(old.move))move.push(old.move);
     if(Number.isFinite(d.wine)){
       if(d.alcoholAll){wine.push(d.wine);if(!d.closed)wineOpen++;}
@@ -264,7 +269,7 @@ function mountRadar(root){
   box.innerHTML=`<style>
   .mh-radar{margin-bottom:18px;color:#163f39}
   .mh-radar h2{font-size:clamp(19px,3vw,24px);margin:0 0 12px}
-  .mh-radar .parts{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(310px,1fr);align-items:center;gap:20px}
+  .mh-radar .measurements{border-top:1px solid #dae6e2;margin-top:12px}
   .mh-radar .plot{max-width:620px;margin:auto;width:100%}
   .mh-radar .tools,.mh-radar .keys{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   .mh-radar .keys{justify-content:center;font-size:13px}
@@ -280,15 +285,16 @@ function mountRadar(root){
   .mh-radar label{display:grid;gap:4px;font-size:14px}
   .mh-radar form input{width:100%;font-size:16px}
   .mh-radar .msg{font-weight:600}
-  @media(max-width:1010px){.mh-radar .parts{grid-template-columns:minmax(0,1fr);gap:8px}}
   @media(max-width:520px){.mh-radar .tools{font-size:13px}.mh-radar .read{font-size:12px}.mh-radar .plot{width:calc(100% + 12px);margin-left:-6px}}
   </style>
   <h2>Mon profil cardiovasculaire</h2>
   <div class="tools"><select aria-label="Comparer avec une date passée"><option value="30">Il y a 30 jours</option><option value="90" selected>Il y a 90 jours</option><option value="180">Il y a 180 jours</option><option value="365">Il y a 365 jours</option></select>
   <button type="button" aria-pressed="false">Voir la démo</button></div>
   <p class="msg" role="status"></p>
-  <div class="parts"><div><div class="plot"></div><div class="keys"></div></div><div class="readings"></div></div>
-  <p class="pressure-summary"></p>
+  <div class="plot"></div><div class="keys"></div>
+  <details class="measurements"><summary>Mesures cardio</summary>
+  <div class="readings"></div>
+  <p class="pressure-summary"></p></details>
   <details><summary>Ajouter ou corriger mes mesures</summary>
   <p>Choisis la date du relevé. Effacer une valeur puis enregistrer la retire de cette date.</p>
   <form><label>Date du relevé<input name="date" type="date" required max="${localISO()}" value="${localISO()}"></label>
@@ -299,7 +305,7 @@ function mountRadar(root){
   <p>Tour de taille · orange dès 94 cm chez l’homme ou 80 chez la femme, rouge dès 102 ou 88 cm. Sans sexe renseigné, seul un tour ≥ 102 cm est classé. Repères européens indicatifs, variables selon l’origine. IMC · orange de 25 à moins de 30, rouge en dessous de 18,5 ou dès 30.</p>
   <p>Cholestérol total · rouge dès 5 mmol/L. HDL · rouge à 1 mmol/L ou moins chez l’homme et 1,2 ou moins chez la femme. Systolique seule · rouge sous 90 ou dès 140 mmHg, orange de 120 à moins de 140. Une mesure isolée ne permet pas de diagnostiquer une hypertension.</p>
   <p>Sel · les deux réponses du profil valent chacune 0, 1 ou 2 dans l’ordre. Somme 0 en vert, 1–2 en orange, 3–4 en rouge. Ce repère d’habitudes ne mesure pas les grammes. Tabac actuel en rouge. Sommeil · rouge sous 7 h, orange au-delà de 9 h.</p>
-  <p>Activité · cumul de 7 jours de vélo, marche active et autre cardio. Le renforcement, les abdos et les autres activités douces figurent dans Mon activité sans compter automatiquement pour l’endurance. Repère de durée : moins de 60 min en rouge, 60 à moins de 150 en orange, dès 150 en vert. L’intensité n’est plus vérifiée dans la saisie : le vert ne confirme donc pas l’atteinte des 150 minutes d’intensité modérée recommandées. Si la semaine est incomplète, un point creux montre le cumul partiel, sans valider un niveau. Une journée sans activité se déclare avec le bouton 0 min. Une durée saisie suffit à renseigner la journée.</p>
+  <p>Activité · cumul de 7 jours de vélo, marche active et autre cardio. Le renforcement, les abdos et les autres activités douces figurent dans Mon activité sans compter automatiquement pour l’endurance. Repère de durée : moins de 60 min en rouge, 60 à moins de 150 en orange, dès 150 en vert. L’intensité n’est plus vérifiée dans la saisie : le vert ne confirme donc pas l’atteinte des 150 minutes d’intensité modérée recommandées. Si la semaine est incomplète, un point creux montre le cumul partiel, sans valider un niveau. Une journée sans activité se déclare avec le bouton 0 min. Une durée saisie suffit à renseigner la journée. Les 20 min de marche présélectionnées ne sont comptabilisées qu’après modification ou clôture.</p>
   <p>Alcool · verres toutes boissons renseignés, même sans clôture. Les points creux et les traits pointillés signalent un cumul incomplet ou provisoire. Les jours manquants ne sont pas comptés comme zéro. Rouge au-delà de 10 verres en 7 jours, de 2 dans une journée ou de 5 jours avec alcool. Semaine confirmée à zéro en vert, autre consommation en orange hors dépassement. Les anciens relevés de vin seul restent dans l’historique.</p>
   <p>Stress · moyenne des jours renseignés sur 7. Faible = 2, modéré = 5, élevé = 8. Les anciens relevés sur 10 restent inchangés. Les choix par défaut de stress, sucre et tension sont pris en compte après confirmation ou clôture. Vert jusqu’à 3, orange au-delà de 3 et jusqu’à 6, rouge au-delà. Les couleurs sont des conventions de suivi, pas des seuils diagnostiques. Sucre · estimation personnelle du jour (faible = 0, modérée = 1, élevée = 2), moyenne des jours renseignés. Couleurs de suivi : vert jusqu’à 0,5, orange au-delà et sous 1,5, rouge dès 1,5. Ce n’est ni une mesure du sucre en grammes ni une glycémie. Tension ressentie : information séparée, jamais convertie en mmHg ou utilisée pour positionner l’axe Tension. Le vert ne garantit pas une bonne santé.</p></details>
 `;
