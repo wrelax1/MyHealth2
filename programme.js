@@ -6,9 +6,12 @@ const POINTS_V2={sleep:2,abs:.25,breakfast:1,lunch:1,chair:.5,core:.5,pushups:.2
 const POINTS_V3={sleep:2,abs:.25,breakfast:1,lunch:1,chair:.5,calves:.25,core:.5,pushups:.25,weights:.5,bands:.5,bike:1.25,dinner:1,wine:.75,chocolate:.25};
 const POINTS_V4={...POINTS_V3,belt:.25,core:.25};
 const POINTS_V5=Object.fromEntries(Object.entries(POINTS_V4).map(([key,points])=>[key==="chocolate"?"sugar":key,points]));
+const CURRENT_SCORE_VERSION=6;
+const POINTS_V6={...POINTS_V5,breakfast:.75,lunch:.75,dinner:.75,sugar:1,weights:.25,bands:.25,bike:1,walkMin:.75};
+const WALK_TARGET_MIN=20;
 const CHECKS=["abs","belt","breakfast","supplements","medAM","lunch","chair","calves","core","pushups","weights","bands","bike","dinner","medPM"];
 const STRENGTH_KEYS=["chair","calves","pushups","weights","bands"];
-const SPORT_KEYS=["abs","belt","core","bike",...STRENGTH_KEYS];
+const SPORT_KEYS=["abs","belt","core","bike","walkMin",...STRENGTH_KEYS];
 const DEFAULT_SLEEP_TARGET=420;
 // Repères de départ adaptables, sans progression automatique forcée.
 const EXERCISE_DEFAULTS={squats:5,pointes:5,coreSets:2,coreSeconds:10,pushups:5,weights:5};
@@ -53,7 +56,7 @@ function weekday(date){return new Date(date+"T12:00:00Z").getUTCDay();}
 function effectiveDelay(s,date){return s.delay+(s.holdStart?Math.min(s.holdDays,Math.max(0,daysBetween(s.holdStart,date))):0);}
 function getPlan(date,s){const elapsed=daysBetween(s.start,date);const week=Math.max(1,Math.floor((elapsed-effectiveDelay(s,date))/7)+1);const level=Math.min(5,Math.floor((week-1)/2));return {week,minutes:[15,20,25,30,35,40][level],intensity:["Très faible","Faible","Faible","Faible à modérée","Modérée","Modérée"][level],bike:elapsed>=0&&s.bikeDays.includes(weekday(date)),strength:elapsed>=0&&s.strengthDays.includes(weekday(date))};}
 const DEFAULT_BIKE_MIN=15;
-const HABIT_DEFAULTS={stress:5,sugar:1,pressureFeeling:"normal",walkMin:20};
+const HABIT_DEFAULTS={stress:5,sugar:1,pressureFeeling:"normal",walkMin:WALK_TARGET_MIN};
 function setBikeChecked(d,checked){
   d.checks.bike=checked;
   d.bikeMin=checked?DEFAULT_BIKE_MIN:0;
@@ -76,14 +79,21 @@ function confirmedHabit(d,key){return d.closed||!d.defaultHabits?.[key];}
 function freshDay(date,s){
   const oldStress=s.profile?.records?.[date]?.stress;
   const defaultHabits={stress:!Number.isFinite(oldStress),sugar:true,pressureFeeling:true,walkMin:true};
-  return {date,scoreVersion:5,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:null,...HABIT_DEFAULTS,stress:Number.isFinite(oldStress)?oldStress:HABIT_DEFAULTS.stress,defaultHabits,bikeMin:0,bikeSuggested:false,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:null,exerciseTargets:exerciseTargets(s.exerciseTargets),activityChecks:{},closed:false};
+  return {date,scoreVersion:CURRENT_SCORE_VERSION,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:null,...HABIT_DEFAULTS,stress:Number.isFinite(oldStress)?oldStress:HABIT_DEFAULTS.stress,defaultHabits,bikeMin:0,bikeSuggested:false,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:null,exerciseTargets:exerciseTargets(s.exerciseTargets),activityChecks:{},closed:false};
 }
-function scoreVersion(day){return day.scoreVersion===5?5:day.scoreVersion===4?4:day.scoreVersion===3?3:day.scoreVersion===2?2:1;}
+function scoreVersion(day){return [2,3,4,5,6].includes(day.scoreVersion)?day.scoreVersion:1;}
 function validSleepMinutes(v){return Number.isInteger(v)&&v>=0&&v<=1440;}
 function formatDuration(minutes){if(!validSleepMinutes(minutes))return "—";return Math.floor(minutes/60)+" h "+String(minutes%60).padStart(2,"0");}
 function applicable(day,key){if(day.adapted&&SPORT_KEYS.includes(key))return false;if(key==="bike")return day.plan.bike;if(STRENGTH_KEYS.includes(key))return day.plan.strength;return true;}
+// Les minutes présélectionnées de marche ne sont validées qu'à la saisie ou à la clôture.
+function durationFraction(day,key){
+  const minutes=key==="bike"?day.bikeMin:day.walkMin;
+  const target=key==="bike"?day.plan.minutes:WALK_TARGET_MIN;
+  const confirmed=key==="bike"?day.checks.bike===true:confirmedHabit(day,"walkMin");
+  return confirmed&&Number.isFinite(minutes)&&Number.isFinite(target)&&target>0?Math.max(0,Math.min(1,minutes/target)):0;
+}
 function scoreDetails(day){
-  const version=scoreVersion(day),points=version===5?POINTS_V5:version===4?POINTS_V4:version===3?POINTS_V3:version===2?POINTS_V2:POINTS_V1;
+  const version=scoreVersion(day),points=version===6?POINTS_V6:version===5?POINTS_V5:version===4?POINTS_V4:version===3?POINTS_V3:version===2?POINTS_V2:POINTS_V1;
   const groups={sleep:{earned:0,total:0},food:{earned:0,total:0},sport:{earned:0,total:0}};
   let total=0,earned=0;
   for(const [key,max] of Object.entries(points)){
@@ -97,8 +107,14 @@ function scoreDetails(day){
       if(day.wine===0)value=max;
       else if(day.wine>0&&day.wine<2)value=max*(1-day.wine/2);
     }else if(key==="sugar"){
-      // Estimation personnelle : aucune différence de points entre faible et modérée.
-      if(day.sugar===0||day.sugar===1)value=max;
+      if(version>=6){
+        if(confirmedHabit(day,"sugar"))value=day.sugar===0?max:day.sugar===1?max/2:0;
+      }else{
+        // Barèmes précédents conservés.
+        if(day.sugar===0||day.sugar===1)value=max;
+      }
+    }else if(version>=6&&(key==="bike"||key==="walkMin")){
+      value=max*durationFraction(day,key);
     }else if(key==="chocolate"){
       if(day.chocolate===0)value=max;
       else if(day.chocolate===1)value=version>=2?max:max/2;
