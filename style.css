@@ -380,8 +380,6 @@
 .strength-goal .check.compact-check{min-height:36px;margin:0;align-items:center}
 .goal-caption{display:block;margin:0 0 0 37px;font-size:12px;line-height:1.3;color:var(--muted)}
 .moderate-total{display:block;margin-top:3px;font-size:12px;font-weight:650;color:var(--muted)}
-.intensity-check{min-height:35px;font-size:13px}
-.intensity-check input{width:18px;height:18px}
 .exercise-preferences{margin-top:18px}
 .exercise-preferences .form-grid label{min-width:0;display:grid;gap:5px;font-size:13px;font-weight:650}
 .exercise-preferences input{width:100%;min-width:0}

@@ -39,10 +39,11 @@ function activityMinutes(d){
   const suggested={absMin:abs===null?null:Math.ceil(abs/60),strengthMin:strength.length?Math.ceil(strength.reduce((a,b)=>a+b,0)/60):null};
   const values=Object.fromEntries(ACTIVITY_KEYS.map(k=>[k,read(k)??suggested[k]??null]));
   const known=Object.values(values).filter(Number.isFinite);
-  const cardio=[values.bikeMin===null?null:d.bikeModerate===false?0:values.bikeMin,values.walkMin,values.otherMin].filter(Number.isFinite);
+  // Volume d’endurance saisi, sans déduire l’intensité du vélo.
+  const cardio=[values.bikeMin,values.walkMin,values.otherMin].filter(Number.isFinite);
   const estimated=(d.bikeSuggested===true&&Number.isFinite(d.bikeMin))||["absMin","strengthMin"].some(k=>read(k)===null&&suggested[k]!==null);
   const unmeasured=ACTIVE_EXERCISES.some(k=>d.checks?.[k]===true&&d.activityChecks?.[k]!==true&&(k==="abs"?read("absMin"):read("strengthMin"))===null);
-  return {values,suggested,total:known.length?known.reduce((a,b)=>a+b,0):null,moderate:cardio.length?cardio.reduce((a,b)=>a+b,0):null,estimated,unmeasured};
+  return {values,suggested,total:known.length?known.reduce((a,b)=>a+b,0):null,endurance:cardio.length?cardio.reduce((a,b)=>a+b,0):null,estimated,unmeasured};
 }
 const defaults=()=>({start:localISO(),delay:0,holdStart:null,holdDays:0,bikeDays:[1,2,4,5,6],strengthDays:[1,4,6],chocGrams:20,sleepTarget:DEFAULT_SLEEP_TARGET,exerciseTargets:exerciseTargets()});
 function localISO(d=new Date()){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
@@ -51,7 +52,7 @@ function addDays(date,n){const d=new Date(date+"T12:00:00Z");d.setUTCDate(d.getU
 function weekday(date){return new Date(date+"T12:00:00Z").getUTCDay();}
 function effectiveDelay(s,date){return s.delay+(s.holdStart?Math.min(s.holdDays,Math.max(0,daysBetween(s.holdStart,date))):0);}
 function getPlan(date,s){const elapsed=daysBetween(s.start,date);const week=Math.max(1,Math.floor((elapsed-effectiveDelay(s,date))/7)+1);const level=Math.min(5,Math.floor((week-1)/2));return {week,minutes:[15,20,25,30,35,40][level],intensity:["Très faible","Faible","Faible","Faible à modérée","Modérée","Modérée"][level],bike:elapsed>=0&&s.bikeDays.includes(weekday(date)),strength:elapsed>=0&&s.strengthDays.includes(weekday(date))};}
-function freshDay(date,s){return {date,scoreVersion:5,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:null,sugar:null,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:null,exerciseTargets:exerciseTargets(s.exerciseTargets),activityChecks:{},bikeModerate:false,closed:false};}
+function freshDay(date,s){return {date,scoreVersion:5,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:null,sugar:null,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:null,exerciseTargets:exerciseTargets(s.exerciseTargets),activityChecks:{},closed:false};}
 function scoreVersion(day){return day.scoreVersion===5?5:day.scoreVersion===4?4:day.scoreVersion===3?3:day.scoreVersion===2?2:1;}
 function validSleepMinutes(v){return Number.isInteger(v)&&v>=0&&v<=1440;}
 function formatDuration(minutes){if(!validSleepMinutes(minutes))return "—";return Math.floor(minutes/60)+" h "+String(minutes%60).padStart(2,"0");}
