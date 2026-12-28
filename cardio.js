@@ -240,9 +240,10 @@ function pressureSummary(days,until){
 function radarSVG(now,old,demo,profile={}){
   const pt=(i,v)=>[245+147*v*Math.sin(i*Math.PI/6),197-147*v*Math.cos(i*Math.PI/6)];
   const coords=(p)=>p.map(n=>n.toFixed(2)).join(",");
-  const colors=["#209574","#70c5a5","#f5bf87","#eb5861","#d52e40"];
-  let s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 490 394" role="img" aria-label="Profil sur douze axes. Vert au centre, orange intermédiaire, rouge au bord. Valeurs détaillées sous le graphique." style="width:100%;display:block"><defs><radialGradient id="mhRad">'+colors.map((c,i)=>'<stop offset="'+[0,22,45,66,100][i]+'%" stop-color="'+c+'"/>').join("")+'</radialGradient></defs><circle cx="245" cy="197" r="147" fill="url(#mhRad)"/>';
-  for(const r of [1.21,2.42])s+='<circle cx="245" cy="197" r="'+r*36.75+'" fill="none" stroke="white" stroke-width="1.4"/>';
+  const rings=[{r:147,color:"#ed7078"},{r:2.42*36.75,color:"#f5a23c"},{r:1.21*36.75,color:"#a9dfb4"}];
+  let s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 490 394" role="img" aria-label="Profil sur douze axes. Vert au centre, orange intermédiaire, rouge au bord. Valeurs détaillées sous le graphique." style="width:100%;display:block">';
+  // Trois aplats distincts. Les limites et les positions restent identiques.
+  for(const [i,ring] of rings.entries())s+='<circle cx="245" cy="197" r="'+ring.r+'" fill="'+ring.color+'"'+(i?' stroke="white" stroke-width="1.4"':'')+'/>';
   radarAxes.forEach(([k,name],i)=>{
     const [x,y]=pt(i,k==="waist"?1.035:1.062);
     const a=i===0||i===6?"middle":i<6?"start":"end";
