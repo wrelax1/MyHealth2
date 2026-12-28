@@ -294,6 +294,9 @@
 .score-breakdown{border-top:1px solid #ffffff27;margin:12px 0 8px;padding-top:8px;display:grid;gap:5px}
 .score-group{display:grid;grid-template-columns:85px minmax(0,1fr) 88px;align-items:center;gap:8px;font-size:13px;line-height:1.3;color:#e6f1eb}
 .day-summary .group-meter{height:6px;margin:0}
+.day-summary .sport-meter{position:relative;overflow:hidden}
+.sport-meter .rest-meter{position:absolute;top:0;right:0;height:100%;background:#b6c5bf}
+.sport-note{margin-top:0}
 .group-points{text-align:right;font-weight:650;font-variant-numeric:tabular-nums;color:#fff;white-space:nowrap;font-size:12px}
 .score-scale{margin:2px 0 0;color:#d5e9df;font-size:11px;text-align:right}
 .compact-day .section-head h2{flex:1;min-width:0}

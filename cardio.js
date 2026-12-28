@@ -146,14 +146,14 @@ function radarValues(profile,days,until,after="",current=true){
 function addWeek(result,p,days,until,current){
   const entries=new Map(days.map(d=>[d.date,d]));
   const move=[],wine=[],stress=[],sugar=[];
-  let wineOpen=0;
+  let wineOpen=0,moveOpen=0;
   let legacy=0;
   for(let i=0;i<7;i++){
     const date=addDays(until,-i),d=entries.get(date)||{},old=p.records?.[date]||{};
     // Ne pas enregistrer une marche simplement présélectionnée comme réalisée.
     const walkConfirmed=confirmedHabit(d,"walkMin");
     const minutes=activityMinutes(walkConfirmed?d:{...d,walkMin:null}).endurance;
-    if(minutes!==null&&(minutes>0||d.closed||d.checks?.bike===true||(walkConfirmed&&Number.isFinite(d.walkMin))||Number.isFinite(d.otherMin)))move.push(minutes);
+    if(minutes!==null&&(minutes>0||d.closed||d.checks?.bike===true||(walkConfirmed&&Number.isFinite(d.walkMin))||Number.isFinite(d.otherMin))){move.push(minutes);if(!d.closed)moveOpen++;}
     else if(Number.isFinite(old.move))move.push(old.move);
     if(Number.isFinite(d.wine)){
       if(d.alcoholAll){wine.push(d.wine);if(!d.closed)wineOpen++;}
@@ -164,7 +164,7 @@ function addWeek(result,p,days,until,current){
     if(confirmedHabit(d,"stress")&&Number.isFinite(value))stress.push(value);
   }
   const sum=a=>a.reduce((s,x)=>s+x,0);
-  if(move.length)result.move={v:sum(move),date:until,n:move.length};
+  if(move.length)result.move={v:sum(move),date:until,n:move.length,open:moveOpen};
   if(stress.length)result.stress={v:sum(stress)/stress.length,date:until,n:stress.length};
   if(wine.length)result.wine={v:sum(wine),date:until,n:wine.length,peak:Math.max(...wine),dry:wine.filter(v=>v===0).length,legacy,open:wineOpen};
   if(sugar.length)result.sugar={v:sum(sugar)/sugar.length,date:until,n:sugar.length};
@@ -172,13 +172,15 @@ function addWeek(result,p,days,until,current){
     result.salt={v:cardioFields.saltAdded[1].indexOf(p.saltAdded)+cardioFields.saltFood[1].indexOf(p.saltFood),date:until};
   }
 }
+// Sur moins de sept jours, positionner le repère selon le rythme observé, sans inventer de minutes.
+function activityPace(r){return r.n>0&&r.n<7?r.v*7/r.n:r.v;}
 function statusOf(k,r,p){
   if(!r)return null;
   if(k==="wine"){
     if(r.v>10||r.peak>2||r.n-r.dry>5)return 0;
     return r.n<7||r.open?null:r.v===0?2:1;
   }
-  if(k==="move"&&r.n<7&&r.v<150)return null;
+  if(k==="move")return ringLevel(k,activityPace(r),p);
   return ringLevel(k,r.v,p);
 }
 // Repères visuels adultes. Les rayons ne sont pas des probabilités.
@@ -207,6 +209,7 @@ function ringLevel(k,v,p={}){
 }
 function ringRadius(k,v,p={},r={v},partial=false){
   const known=statusOf(k,r,p);
+  if(k==="move")v=activityPace(r);
   const level=known===null&&partial?ringLevel(k,v,p):known;
   if(level===null)return null;
   // Interpolation uniquement graphique à l’intérieur de chaque zone.
@@ -282,6 +285,8 @@ function mountRadar(root){
   .mh-radar .read{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:3px;align-items:center;border-bottom:1px solid #dae6e2;padding:6px 0;font-size:13px}
   .mh-radar .read span{text-align:right;font-variant-numeric:tabular-nums}
   .mh-radar small{display:block;color:#506961;font-size:11px}
+  .mh-radar .cardio-summaries{border-top:1px solid #dce5de;margin-top:12px;padding-top:8px;font-size:13px;line-height:1.45}
+  .mh-radar .cardio-summaries p{margin:6px 0}
   .mh-radar summary{cursor:pointer;font-weight:700;padding:12px 0}
   .mh-radar form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:12px;align-items:end}
   .mh-radar label{display:grid;gap:4px;font-size:14px}
@@ -294,9 +299,9 @@ function mountRadar(root){
   <button type="button" aria-pressed="false">Voir la démo</button></div>
   <p class="msg" role="status"></p>
   <div class="plot"></div><div class="keys"></div>
+  <div class="cardio-summaries"><p class="pressure-measured"></p><p class="pressure-summary"></p><p class="activity-summary"></p></div>
   <details class="measurements"><summary>Mesures cardio</summary>
-  <div class="readings"></div>
-  <p class="pressure-summary"></p></details>
+  <div class="readings"></div></details>
   <details><summary>Ajouter ou corriger mes mesures</summary>
   <p>Choisis la date du relevé. Effacer une valeur puis enregistrer la retire de cette date.</p>
   <form><label>Date du relevé<input name="date" type="date" required max="${localISO()}" value="${localISO()}"></label>
@@ -307,7 +312,7 @@ function mountRadar(root){
   <p>Tour de taille · orange dès 94 cm chez l’homme ou 80 chez la femme, rouge dès 102 ou 88 cm. Sans sexe renseigné, seul un tour ≥ 102 cm est classé. Repères européens indicatifs, variables selon l’origine. IMC · orange de 25 à moins de 30, rouge en dessous de 18,5 ou dès 30.</p>
   <p>Cholestérol total · rouge dès 5 mmol/L. HDL · rouge à 1 mmol/L ou moins chez l’homme et 1,2 ou moins chez la femme. Systolique seule · rouge sous 90 ou dès 140 mmHg, orange de 120 à moins de 140. Une mesure isolée ne permet pas de diagnostiquer une hypertension.</p>
   <p>Sel · les deux réponses du profil valent chacune 0, 1 ou 2 dans l’ordre. Somme 0 en vert, 1–2 en orange, 3–4 en rouge. Ce repère d’habitudes ne mesure pas les grammes. Tabac actuel en rouge. Sommeil · rouge sous 7 h, orange au-delà de 9 h.</p>
-  <p>Activité · cumul de 7 jours de vélo, marche active et autre cardio. Le renforcement, les abdos et les autres activités douces figurent dans Mon activité sans compter automatiquement pour l’endurance. Repère de durée : moins de 60 min en rouge, 60 à moins de 150 en orange, dès 150 en vert. L’intensité n’est plus vérifiée dans la saisie : le vert ne confirme donc pas l’atteinte des 150 minutes d’intensité modérée recommandées. Si la semaine est incomplète, un point creux montre le cumul partiel, sans valider un niveau. Une journée sans activité se déclare avec le bouton 0 min. Une durée saisie suffit à renseigner la journée. Les 20 min de marche présélectionnées ne sont comptabilisées qu’après modification ou clôture.</p>
+  <p>Activité · cumul de 7 jours de vélo, marche active et autre cardio. Le renforcement, les abdos et les autres activités douces figurent dans Mon activité sans compter automatiquement pour l’endurance. Repère de durée : moins de 60 min en rouge, 60 à moins de 150 en orange, dès 150 en vert. L’intensité n’est plus vérifiée dans la saisie : le vert ne confirme donc pas l’atteinte des 150 minutes d’intensité modérée recommandées. Si moins de 7 jours sont renseignés, le point creux indique le rythme observé, projeté sur 7 jours (minutes réelles × 7 / jours renseignés). Cette projection est provisoire et ne confirme pas un total hebdomadaire réalisé. Les jours non clôturés restent également provisoires. Une journée sans activité se déclare avec le bouton 0 min. Une durée saisie suffit à renseigner la journée. Les 20 min de marche présélectionnées ne sont comptabilisées qu’après modification ou clôture.</p>
   <p>Alcool · verres toutes boissons renseignés, même sans clôture. Les points creux et les traits pointillés signalent un cumul incomplet ou provisoire. Les jours manquants ne sont pas comptés comme zéro. Rouge au-delà de 10 verres en 7 jours, de 2 dans une journée ou de 5 jours avec alcool. Semaine confirmée à zéro en vert, autre consommation en orange hors dépassement. Les anciens relevés de vin seul restent dans l’historique.</p>
   <p>Stress · moyenne des jours renseignés sur 7. Faible = 2, modéré = 5, élevé = 8. Les anciens relevés sur 10 restent inchangés. Les choix par défaut de stress, sucre et tension sont pris en compte après confirmation ou clôture. Vert jusqu’à 3, orange au-delà de 3 et jusqu’à 6, rouge au-delà. Les couleurs sont des conventions de suivi, pas des seuils diagnostiques. Sucre · estimation personnelle du jour (faible = 0, modérée = 1, élevée = 2), moyenne des jours renseignés. À partir du barème V6, l’estimation vise les sucres ajoutés et produits sucrés, sans pénaliser les fruits entiers ou le lait nature. Les estimations antérieures, plus larges, sont conservées. Couleurs de suivi : vert jusqu’à 0,5, orange au-delà et sous 1,5, rouge dès 1,5. Ce n’est ni une mesure du sucre en grammes ni une glycémie. Tension ressentie : information séparée, jamais convertie en mmHg ou utilisée pour positionner l’axe Tension. Le vert ne garantit pas une bonne santé.</p></details>
 `;
@@ -328,8 +333,11 @@ function mountRadar(root){
     toggle.textContent=demo?"Mes données":"Voir la démo";
     toggle.setAttribute("aria-pressed",String(demo));period.disabled=demo;
     el(".msg").textContent=demo?"Démonstration · Données fictives, sans valeur clinique.":count?placed+" axes sur 12 affichés · Vert au centre, rouge au bord.":"Aucune mesure disponible. Ajoute tes mesures ci-dessous ou complète ton profil.";
-    el(".pressure-summary").hidden=demo;
+    el(".cardio-summaries").hidden=demo;
+    el(".pressure-measured").textContent="Tension mesurée (radar) : "+(now.pas?now.pas.v.toLocaleString("fr-CH")+" mmHg (systolique) · "+now.pas.date.split("-").reverse().join("."):"Non renseignée");
     el(".pressure-summary").textContent="Tension ressentie : "+pressureSummary(days,today)+" (hors radar)";
+    const m=now.move;
+    el(".activity-summary").textContent="Endurance : "+(m?m.v.toLocaleString("fr-CH",{maximumFractionDigits:1})+" min · "+m.n+"/7 j renseignés"+(m.n<7?" · rythme ≈ "+activityPace(m).toLocaleString("fr-CH",{maximumFractionDigits:1})+" min/7 j (projection provisoire)":m.open?" · cumul provisoire":""):"Non renseignée");
     el(".plot").innerHTML=demo?radarSVG(sample([83,91,88,53,78,97,88,64,108,78,84,62]),sample([69,82,77,43,65,70,75,45,108,62,75,53]),true):radarSVG(now,old,false,p);
     el(".keys").innerHTML='<strong style="color:#143e79">━ Actuel</strong>'+(demo||compare?'<span>┄ Il y a '+(demo?90:period.value)+' jours</span>':'');
     if(!demo)el(".keys").innerHTML+='<div style="width:100%;text-align:center;font-size:12px"><b style="color:#08624b">● Favorable</b>　<b style="color:#985000">● À surveiller</b>　<b style="color:#ac1934">● Défavorable</b></div>';
@@ -339,9 +347,9 @@ function mountRadar(root){
     const cell=(r,k)=>{
       if(!r)return '<span>—<small>Non renseigné</small></span>';
       const value=k==="smoke"?(r.v?"Oui":"Non"):k==="salt"?["Très peu","Peu","Modéré","Fréquent","Très fréquent"][r.v]:r.v.toLocaleString("fr-CH",{maximumFractionDigits:2});
-      const detail=r.n? r.n+"/7 j"+(k==="wine"?" · "+r.dry+" sans alcool · max. "+r.peak.toLocaleString("fr-CH")+(r.legacy?" · "+r.legacy+" vin seul excl.":""):""):["smoke","salt"].includes(k)?"Profil":r.date.split("-").reverse().join(".");
-      const status=provisionalRadar(k,r)?(r.open?"Provisoire":"Partiel"):r.n&&statusOf(k,r,p)===null?"Incomplet":label(k,r);
-      return '<span><b>'+value+'</b><small>'+detail+'</small><small style="color:'+(provisionalRadar(k,r)?"#52636b":tint(k,r))+'">'+status+'</small></span>';
+      const detail=r.n? r.n+"/7 j"+(k==="move"&&r.n<7?" · rythme ≈ "+activityPace(r).toLocaleString("fr-CH",{maximumFractionDigits:1})+" min/7 j":"")+(k==="wine"?" · "+r.dry+" sans alcool · max. "+r.peak.toLocaleString("fr-CH")+(r.legacy?" · "+r.legacy+" vin seul excl.":""):""):["smoke","salt"].includes(k)?"Profil":r.date.split("-").reverse().join(".");
+      const status=provisionalRadar(k,r)?(k==="move"?label(k,r)+" · provisoire":r.open?"Provisoire":"Partiel"):r.n&&statusOf(k,r,p)===null?"Incomplet":label(k,r);
+      return '<span><b>'+value+'</b><small>'+detail+'</small><small style="color:'+(provisionalRadar(k,r)&&k!=="move"?"#52636b":tint(k,r))+'">'+status+'</small></span>';
     };
     el(".readings").innerHTML=demo?'<p>Les deux tracés illustrent la maquette. Aucune donnée fictive n’est enregistrée.</p>':'<div class="read"><b>Mesure</b><span>Actuel</span><span>J−'+period.value+'</span></div>'+radarAxes.map(([k,,title])=>'<div class="read"><div>'+title+'</div>'+cell(now[k],k)+cell(old[k],k)+'</div>').join("")+'<p>Les cumuls excluent les jours non renseignés. L’alcool et l’activité sont visibles dès la saisie. La colonne J−'+period.value+' montre uniquement les relevés antérieurs distincts.</p>';
   }
