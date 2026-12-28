@@ -96,7 +96,7 @@ const radarAxes=[
  ["pas","Tension","Systolique · mmHg",240],
  ["waist","Tour de taille","Tour de taille · cm",180],
  ["salt","Sel","Sel · habitudes",15],
- ["move","Activité","Activité · min / 7 j",120],
+ ["move","Activité","Endurance modérée · min / 7 j",120],
  ["sleep","Sommeil","Sommeil · h",12],
  ["wine","Alcool","Alcool · verres / 7 j",6],
  ["smoke","Tabac","Tabagisme actuel",1],
@@ -147,8 +147,8 @@ function addWeek(result,p,days,until,current){
   let legacy=0;
   for(let i=0;i<7;i++){
     const date=addDays(until,-i),d=entries.get(date)||{},old=p.records?.[date]||{};
-    const parts=[d.bikeMin,d.walkMin,d.otherMin].filter(Number.isFinite);
-    if(parts.length)move.push(parts.reduce((a,b)=>a+b,0));
+    const minutes=activityMinutes(d).moderate;
+    if(minutes!==null)move.push(minutes);
     else if(Number.isFinite(old.move))move.push(old.move);
     if(Number.isFinite(d.wine)){
       if(d.alcoholAll){wine.push(d.wine);if(!d.closed)wineOpen++;}
@@ -299,7 +299,7 @@ function mountRadar(root){
   <p>Tour de taille · orange dès 94 cm chez l’homme ou 80 chez la femme, rouge dès 102 ou 88 cm. Sans sexe renseigné, seul un tour ≥ 102 cm est classé. Repères européens indicatifs, variables selon l’origine. IMC · orange de 25 à moins de 30, rouge en dessous de 18,5 ou dès 30.</p>
   <p>Cholestérol total · rouge dès 5 mmol/L. HDL · rouge à 1 mmol/L ou moins chez l’homme et 1,2 ou moins chez la femme. Systolique seule · rouge sous 90 ou dès 140 mmHg, orange de 120 à moins de 140. Une mesure isolée ne permet pas de diagnostiquer une hypertension.</p>
   <p>Sel · les deux réponses du profil valent chacune 0, 1 ou 2 dans l’ordre. Somme 0 en vert, 1–2 en orange, 3–4 en rouge. Ce repère d’habitudes ne mesure pas les grammes. Tabac actuel en rouge. Sommeil · rouge sous 7 h, orange au-delà de 9 h.</p>
-  <p>Activité modérée · cumul de 7 jours. Moins de 60 min en rouge, 60 à moins de 150 en orange, dès 150 en vert. Si la semaine est incomplète, un point creux montre le cumul partiel, sans valider un niveau. Une journée sans activité se déclare avec le bouton 0 min. Une durée saisie suffit à renseigner la journée.</p>
+  <p>Activité modérée · cumul de 7 jours de vélo modéré, marche active et autre cardio. Le renforcement, les abdos et les autres activités douces figurent dans Mon activité sans compter automatiquement pour l’endurance. Moins de 60 min en rouge, 60 à moins de 150 en orange, dès 150 en vert. Si la semaine est incomplète, un point creux montre le cumul partiel, sans valider un niveau. Une journée sans activité se déclare avec le bouton 0 min. Une durée saisie suffit à renseigner la journée.</p>
   <p>Alcool · verres toutes boissons renseignés, même sans clôture. Les points creux et les traits pointillés signalent un cumul incomplet ou provisoire. Les jours manquants ne sont pas comptés comme zéro. Rouge au-delà de 10 verres en 7 jours, de 2 dans une journée ou de 5 jours avec alcool. Semaine confirmée à zéro en vert, autre consommation en orange hors dépassement. Les anciens relevés de vin seul restent dans l’historique.</p>
   <p>Stress · moyenne des jours renseignés sur 7. Vert jusqu’à 3, orange au-delà de 3 et jusqu’à 6, rouge au-delà. Les couleurs sont des conventions de suivi, pas des seuils diagnostiques. Sucre · estimation personnelle du jour (faible = 0, modérée = 1, élevée = 2), moyenne des jours renseignés. Couleurs de suivi : vert jusqu’à 0,5, orange au-delà et sous 1,5, rouge dès 1,5. Ce n’est ni une mesure du sucre en grammes ni une glycémie. Tension ressentie : information séparée, jamais convertie en mmHg ou utilisée pour positionner l’axe Tension. Le vert ne garantit pas une bonne santé.</p></details>
 `;

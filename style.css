@@ -374,3 +374,15 @@
 .habit-options .check{display:flex;align-items:center;justify-content:center;gap:5px;font-size:13px;min-height:42px;margin:0;background:#fff;border:1px solid #dbe8e1;border-radius:8px;padding:5px 2px;white-space:nowrap}
 .habit-options .check input{width:19px;height:19px;flex-shrink:0;margin:0}
 .habit-choice .small-line{margin:4px 0 0}
+
+/* Alpha 6 : objectifs discrets et durée d’activité. */
+.strength-goal{min-width:0;padding:5px 0}
+.strength-goal .check.compact-check{min-height:36px;margin:0;align-items:center}
+.goal-caption{display:block;margin:0 0 0 37px;font-size:12px;line-height:1.3;color:var(--muted)}
+.moderate-total{display:block;margin-top:3px;font-size:12px;font-weight:650;color:var(--muted)}
+.intensity-check{min-height:35px;font-size:13px}
+.intensity-check input{width:18px;height:18px}
+.exercise-preferences{margin-top:18px}
+.exercise-preferences .form-grid label{min-width:0;display:grid;gap:5px;font-size:13px;font-weight:650}
+.exercise-preferences input{width:100%;min-width:0}
+@media(max-width:380px){.goal-caption{margin-left:31px;font-size:11px}.strength-goal .check.compact-check{font-size:13px}}

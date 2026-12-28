@@ -10,14 +10,48 @@ const CHECKS=["abs","belt","breakfast","supplements","medAM","lunch","chair","ca
 const STRENGTH_KEYS=["chair","calves","pushups","weights","bands"];
 const SPORT_KEYS=["abs","belt","core","bike",...STRENGTH_KEYS];
 const DEFAULT_SLEEP_TARGET=420;
-const defaults=()=>({start:localISO(),delay:0,holdStart:null,holdDays:0,bikeDays:[1,2,4,5,6],strengthDays:[1,4,6],chocGrams:20,sleepTarget:DEFAULT_SLEEP_TARGET});
+// Repères de départ adaptables, sans progression automatique forcée.
+const EXERCISE_DEFAULTS={squats:5,pointes:5,coreSets:2,coreSeconds:10,pushups:5,weights:5};
+const EXERCISE_LIMITS={squats:100,pointes:100,coreSets:10,coreSeconds:120,pushups:100,weights:100};
+const ACTIVE_EXERCISES=["abs","chair","calves","core","pushups","weights","bands"];
+const ACTIVITY_KEYS=["bikeMin","walkMin","otherMin","absMin","strengthMin","lightMin"];
+function exerciseTargets(raw){
+  if(raw===undefined)return {...EXERCISE_DEFAULTS};
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Objectifs de renforcement invalides");
+  const values={};
+  for(const [k,max] of Object.entries(EXERCISE_LIMITS)){
+    const value=raw[k];
+    if(!Number.isInteger(value)||value<1||value>max)throw Error("Objectif de renforcement invalide : "+k);
+    values[k]=value;
+  }
+  return values;
+}
+function exerciseEstimate(d,key){
+  if(!d.exerciseTargets||d.activityChecks?.[key]!==true||d.checks?.[key]!==true)return null;
+  const t=d.exerciseTargets;
+  // Approximation de temps actif, pas une mesure : 4 s/répétition.
+  const seconds={abs:120,chair:t.squats*4,calves:t.pointes*4,core:t.coreSets*t.coreSeconds,pushups:t.pushups*4,weights:t.weights*2*4,bands:120};
+  return seconds[key]??null;
+}
+function activityMinutes(d){
+  const read=k=>Number.isFinite(d[k])?d[k]:null;
+  const abs=exerciseEstimate(d,"abs"), strength=ACTIVE_EXERCISES.filter(k=>k!=="abs").map(k=>exerciseEstimate(d,k)).filter(Number.isFinite);
+  const suggested={absMin:abs===null?null:Math.ceil(abs/60),strengthMin:strength.length?Math.ceil(strength.reduce((a,b)=>a+b,0)/60):null};
+  const values=Object.fromEntries(ACTIVITY_KEYS.map(k=>[k,read(k)??suggested[k]??null]));
+  const known=Object.values(values).filter(Number.isFinite);
+  const cardio=[values.bikeMin===null?null:d.bikeModerate===false?0:values.bikeMin,values.walkMin,values.otherMin].filter(Number.isFinite);
+  const estimated=(d.bikeSuggested===true&&Number.isFinite(d.bikeMin))||["absMin","strengthMin"].some(k=>read(k)===null&&suggested[k]!==null);
+  const unmeasured=ACTIVE_EXERCISES.some(k=>d.checks?.[k]===true&&d.activityChecks?.[k]!==true&&(k==="abs"?read("absMin"):read("strengthMin"))===null);
+  return {values,suggested,total:known.length?known.reduce((a,b)=>a+b,0):null,moderate:cardio.length?cardio.reduce((a,b)=>a+b,0):null,estimated,unmeasured};
+}
+const defaults=()=>({start:localISO(),delay:0,holdStart:null,holdDays:0,bikeDays:[1,2,4,5,6],strengthDays:[1,4,6],chocGrams:20,sleepTarget:DEFAULT_SLEEP_TARGET,exerciseTargets:exerciseTargets()});
 function localISO(d=new Date()){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
 function daysBetween(a,b){return Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);}
 function addDays(date,n){const d=new Date(date+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
 function weekday(date){return new Date(date+"T12:00:00Z").getUTCDay();}
 function effectiveDelay(s,date){return s.delay+(s.holdStart?Math.min(s.holdDays,Math.max(0,daysBetween(s.holdStart,date))):0);}
 function getPlan(date,s){const elapsed=daysBetween(s.start,date);const week=Math.max(1,Math.floor((elapsed-effectiveDelay(s,date))/7)+1);const level=Math.min(5,Math.floor((week-1)/2));return {week,minutes:[15,20,25,30,35,40][level],intensity:["Très faible","Faible","Faible","Faible à modérée","Modérée","Modérée"][level],bike:elapsed>=0&&s.bikeDays.includes(weekday(date)),strength:elapsed>=0&&s.strengthDays.includes(weekday(date))};}
-function freshDay(date,s){return {date,scoreVersion:5,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:null,sugar:null,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:null,closed:false};}
+function freshDay(date,s){return {date,scoreVersion:5,sleepMinutes:null,sleepTarget:s.sleepTarget??DEFAULT_SLEEP_TARGET,checks:{},weight:null,waist:null,bloating:null,pain:null,wine:null,alcoholAll:true,chocolate:null,sugar:null,menus:initialMenus(date),plan:getPlan(date,s),chocGrams:null,exerciseTargets:exerciseTargets(s.exerciseTargets),activityChecks:{},bikeModerate:false,closed:false};}
 function scoreVersion(day){return day.scoreVersion===5?5:day.scoreVersion===4?4:day.scoreVersion===3?3:day.scoreVersion===2?2:1;}
 function validSleepMinutes(v){return Number.isInteger(v)&&v>=0&&v<=1440;}
 function formatDuration(minutes){if(!validSleepMinutes(minutes))return "—";return Math.floor(minutes/60)+" h "+String(minutes%60).padStart(2,"0");}
