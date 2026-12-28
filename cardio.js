@@ -227,7 +227,8 @@ function ringRadius(k,v,p={},r={v},partial=false){
     case "sleep":f=level===0?up(0,7):level===1?1-up(9,14):0.65;break;
     case "sugar":f=0.5;break;
   }
-  return [0.12,0.43,0.74][level]+[0.245,0.235,0.225][level]*Math.max(0,Math.min(1,f));
+  // Les zones sont inversées : favorable au centre, défavorable vers le bord.
+  return 1-([0.12,0.43,0.74][level]+[0.245,0.235,0.225][level]*Math.max(0,Math.min(1,f)));
 }
 
 const priorityAxes=new Set(["wine","move"]);
@@ -239,9 +240,9 @@ function pressureSummary(days,until){
 function radarSVG(now,old,demo,profile={}){
   const pt=(i,v)=>[245+147*v*Math.sin(i*Math.PI/6),197-147*v*Math.cos(i*Math.PI/6)];
   const coords=(p)=>p.map(n=>n.toFixed(2)).join(",");
-  const colors=["#d52e40","#eb5861","#f5bf87","#70c5a5","#209574"];
-  let s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 490 394" role="img" aria-label="Profil sur douze axes. Valeurs détaillées sous le graphique." style="width:100%;display:block"><defs><radialGradient id="mhRad">'+colors.map((c,i)=>'<stop offset="'+[0,34,55,78,100][i]+'%" stop-color="'+c+'"/>').join("")+'</radialGradient></defs><circle cx="245" cy="197" r="147" fill="url(#mhRad)"/>';
-  for(const r of [1.58,2.79])s+='<circle cx="245" cy="197" r="'+r*36.75+'" fill="none" stroke="white" stroke-width="1.4"/>';
+  const colors=["#209574","#70c5a5","#f5bf87","#eb5861","#d52e40"];
+  let s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 490 394" role="img" aria-label="Profil sur douze axes. Vert au centre, orange intermédiaire, rouge au bord. Valeurs détaillées sous le graphique." style="width:100%;display:block"><defs><radialGradient id="mhRad">'+colors.map((c,i)=>'<stop offset="'+[0,22,45,66,100][i]+'%" stop-color="'+c+'"/>').join("")+'</radialGradient></defs><circle cx="245" cy="197" r="147" fill="url(#mhRad)"/>';
+  for(const r of [1.21,2.42])s+='<circle cx="245" cy="197" r="'+r*36.75+'" fill="none" stroke="white" stroke-width="1.4"/>';
   radarAxes.forEach(([k,name],i)=>{
     const [x,y]=pt(i,k==="waist"?1.035:1.062);
     const a=i===0||i===6?"middle":i<6?"start":"end";
@@ -251,7 +252,7 @@ function radarSVG(now,old,demo,profile={}){
     const points=radarAxes.map(([k,,,max],i)=>{
       if(!values[k])return null;
       const partial=!demo&&provisionalRadar(k,values[k]);
-      const radius=demo ? .07+.93*Math.min(1,values[k].v/max):ringRadius(k,values[k].v,profile,values[k],partial);
+      const radius=demo ? 1-(.07+.93*Math.min(1,values[k].v/max)):ringRadius(k,values[k].v,profile,values[k],partial);
       return radius===null?null:{xy:pt(i,radius),partial};
     });
     points.forEach((p,i)=>{
@@ -300,7 +301,7 @@ function mountRadar(root){
   <form><label>Date du relevé<input name="date" type="date" required max="${localISO()}" value="${localISO()}"></label>
   ${radarAxes.filter(([k])=>radarManual.has(k)).map(([k,,title])=>'<label>'+title+'<input type="number" inputmode="decimal" step="any" min="0" name="'+k+'"></label>').join("")}
   <button type="submit">Enregistrer</button></form><p role="status" class="saved"></p></details>
-  <details><summary>Comment lire le graphique ?</summary><p>Les trois anneaux indiquent des catégories, sans calcul de risque. Le rayon varie aussi dans les anneaux selon la mesure. Les écarts graphiques sont indicatifs. Les valeurs réelles restent dans le tableau. Les repères généraux pour adultes peuvent différer de tes objectifs médicaux.</p>
+  <details><summary>Comment lire le graphique ?</summary><p>Les trois zones indiquent des catégories, sans calcul de risque : favorable (vert) au centre, à surveiller (orange) en zone intermédiaire, défavorable (rouge) vers le bord. Plus un point s’écarte du centre, moins son repère est favorable. Le rayon varie aussi dans les anneaux selon la mesure. Les écarts graphiques sont indicatifs. Les valeurs réelles restent dans le tableau. Les repères généraux pour adultes peuvent différer de tes objectifs médicaux.</p>
   <p>Activité, alcool, stress et sucre couvrent les 7 jours terminant à la date indiquée. Les autres mesures utilisent le dernier relevé disponible. Le sel et le tabac proviennent du profil actuel. L’IMC utilise la taille actuelle du profil. Le tabagisme actuel est affiché sans historique. Les axes sans données restent sans point ; alcool et activité affichent « — » près de leur nom si aucun relevé n’est disponible.</p>
   <p>Tour de taille · orange dès 94 cm chez l’homme ou 80 chez la femme, rouge dès 102 ou 88 cm. Sans sexe renseigné, seul un tour ≥ 102 cm est classé. Repères européens indicatifs, variables selon l’origine. IMC · orange de 25 à moins de 30, rouge en dessous de 18,5 ou dès 30.</p>
   <p>Cholestérol total · rouge dès 5 mmol/L. HDL · rouge à 1 mmol/L ou moins chez l’homme et 1,2 ou moins chez la femme. Systolique seule · rouge sous 90 ou dès 140 mmHg, orange de 120 à moins de 140. Une mesure isolée ne permet pas de diagnostiquer une hypertension.</p>
@@ -325,12 +326,12 @@ function mountRadar(root){
     const count=Object.keys(now).length, compare=Object.keys(old).length>0;
     toggle.textContent=demo?"Mes données":"Voir la démo";
     toggle.setAttribute("aria-pressed",String(demo));period.disabled=demo;
-    el(".msg").textContent=demo?"Démonstration · Données fictives, sans valeur clinique.":count?placed+" axes sur 12 affichés · Rouge au centre, vert au bord.":"Aucune mesure disponible. Ajoute tes mesures ci-dessous ou complète ton profil.";
+    el(".msg").textContent=demo?"Démonstration · Données fictives, sans valeur clinique.":count?placed+" axes sur 12 affichés · Vert au centre, rouge au bord.":"Aucune mesure disponible. Ajoute tes mesures ci-dessous ou complète ton profil.";
     el(".pressure-summary").hidden=demo;
     el(".pressure-summary").textContent="Tension ressentie : "+pressureSummary(days,today)+" (hors radar)";
     el(".plot").innerHTML=demo?radarSVG(sample([83,91,88,53,78,97,88,64,108,78,84,62]),sample([69,82,77,43,65,70,75,45,108,62,75,53]),true):radarSVG(now,old,false,p);
     el(".keys").innerHTML='<strong style="color:#143e79">━ Actuel</strong>'+(demo||compare?'<span>┄ Il y a '+(demo?90:period.value)+' jours</span>':'');
-    if(!demo)el(".keys").innerHTML+='<div style="width:100%;text-align:center;font-size:12px"><b style="color:#ac1934">● Défavorable</b>　<b style="color:#985000">● À surveiller</b>　<b style="color:#08624b">● Favorable</b></div>';
+    if(!demo)el(".keys").innerHTML+='<div style="width:100%;text-align:center;font-size:12px"><b style="color:#08624b">● Favorable</b>　<b style="color:#985000">● À surveiller</b>　<b style="color:#ac1934">● Défavorable</b></div>';
     if(!demo)el(".keys").innerHTML+='<small style="width:100%;text-align:center">○ Trait pointillé : données partielles / provisoires.</small>';
     const label=(k,r)=>["Défavorable","À surveiller","Favorable"][statusOf(k,r,p)]??"Sans repère";
     const tint=(k,r)=>["#ac1934","#985000","#08624b"][statusOf(k,r,p)]??"#52636b";
